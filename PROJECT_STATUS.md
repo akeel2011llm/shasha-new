@@ -16,6 +16,7 @@ Updated 20 December 2026.
 - Dedicated sending-only Resend key restricted to `shasha.gulfit.me`, stored in Supabase custom SMTP only. Sender `noreply@shasha.gulfit.me`, TLS port 465; email rate configured at four per hour. Both signup and repeat sign-in templates saved with bilingual instructions and `{{ .Token }}`.
 - Live owner signup verified: Turnstile passed, real six-digit email delivered, owner confirmed the code, and the app withheld protected content while awaiting approval. Verified the intended owner was the only pending identity selected for bootstrap and no prior admin existed; updated exactly one profile to approved/admin. The user's ordinary authenticated session displayed Manage user access. No owner identifiers in this repository.
 - Typecheck, four tests and production build also passed after enabling local authentication. Vite dev dependency prebundling hit Windows sandbox access restrictions, so the built preview served on the configured exact origin `http://127.0.0.1:5173/` instead.
+- Second-user email OTP request accepted by live Auth; three quick retries received HTTP 429 during the configured 60-second cooldown. The client now distinguishes cooldown, CAPTCHA and other request errors, preserves the cooldown when switching email or entering a previously requested code, and provides an existing-code entry path. Restored UTF-8 Arabic translations and UI symbols in source. Typecheck, five tests and production build passed. Second-user email confirmation is still pending.
 
 ## Next checkpoint
 
