@@ -12,7 +12,7 @@ Agreed requirements, recommended tools and implementation plan. 20 December 2026
 | Library | Search, folders, tags, favorites, pins, device names, filters, bulk delete; configurable expiry or permanent save. |
 | Sharing | Private by default; own devices and explicitly selected approved users, across networks. Revoke future access. |
 | Accounts | Public registration; every new user requires admin approval. Email OTP, optional Google sign-in, SMS OTP disabled by default; Cloudflare Turnstile. |
-| Admin | Approve/reject, suspend/reactivate/remove, SMS enable/disable, quotas, usage and content-free audits. |
+| Admin | Email notification to approved administrators after a new user's email is verified; approve/reject, suspend/reactivate/remove, SMS enable/disable, quotas, usage and content-free audits. |
 | Clients | Responsive English/Arabic (RTL) web/PWA, standalone Windows app, Chrome extension. Future languages and commercial expansion. |
 | Privacy | Encrypted transfer/storage, optional end-to-end encrypted items. |
 
@@ -73,6 +73,7 @@ Release completed features only. Before public launch, review Bahrain PDPL, cros
 - Proposed adjustable pilot limits: 7-day expiry, permanent save within quota, 25 MB/user, 5 MB/image, 64 KiB/text; global alert at 80% storage. Confirm against real image sizes before launch.
 - Cloudflare Pages static hosting and Turnstile offer free plans. Public OTP requires a separate custom SMTP provider; check free-tier delivery limits. SMS may cost per message. Chrome Store registration has a fee; Windows signing may cost extra.
 - No spending or commercial billing without Aqeel's approval. Review whether the public GitHub repo should be private before commercial launch.
+- Development approval notices run on a two-minute schedule with a four-attempt rolling 24-hour cap to reserve free email capacity for OTP. The admin dashboard remains the source of truth; no email-based approval links.
 
 Suggested future improvements: verified QR device pairing, quick tray search/paste, duplicate detection, lossless image compression, session/device management, secure export and usage dashboard. No billing, video capture, cloud OCR or public links unless agreed.
 
