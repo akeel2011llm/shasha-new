@@ -21,3 +21,11 @@ export function validEmail(value: string): boolean {
   return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 export function validOtp(value: string): boolean { return /^\d{6}$/.test(value); }
+export const OTP_RESEND_DELAY_MS = 60_000;
+export function otpRequestFailure(error: unknown): 'rateLimited' | 'challengeFailed' | 'sendError' {
+  if (typeof error !== 'object' || error === null) return 'sendError';
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') return 'rateLimited';
+  if (code === 'captcha_failed') return 'challengeFailed';
+  return 'sendError';
+}
