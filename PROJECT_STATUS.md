@@ -19,7 +19,8 @@ Updated 20 December 2026.
 - Second-user email OTP request accepted by live Auth; three quick retries received HTTP 429 during the configured 60-second cooldown. The client now distinguishes cooldown, CAPTCHA and other request errors, preserves the cooldown when switching email or entering a previously requested code, and provides an existing-code entry path. Restored UTF-8 Arabic translations and UI symbols in source. Typecheck, five tests and production build passed. Second-user email confirmation is still pending.
 - Second user subsequently verified their email; their ordinary authenticated session showed Awaiting approval and the admin's real session showed one pending request after refresh. Admin notifications were requested separately.
 - Applied migrations 20261220204555 approval_notifications and 20261220204809 approval_notification_delivery to Shasha-Dev. The private queue contains one verified pending registration and zero send attempts. The scheduled worker uses synchronous HTTP, not the temporary pg_net request table (hosted extension grants prevented fully revoking access). No notification secret was stored or transmitted via pg_net. Client role access to the private queue, worker and Vault secret view is denied. RLS has no client policy by design. The advisor also reported leaked-password protection disabled; the app uses email OTP, and password-provider policy needs release review.
-- Typecheck, six tests (including notification eligibility, cancellation, retry idempotency and private-access checks in disposable PostgreSQL with network/Vault stubs) and build passed. Real notice delivery remains pending a dedicated Resend sending key; see setup below.
+- Typecheck, six tests (including notification eligibility, cancellation, retry idempotency and private-access checks in disposable PostgreSQL with network/Vault stubs) and build passed.
+- The dedicated notification key was stored in Vault by the owner. Corrected its name without exposing its value or changing the OTP SMTP key. Live notification worker reserved and sent one notice, with HTTP 200 and state `accepted` on the first attempt. Resend's Emails dashboard confirmed `Delivered` for the administrator notification; the new account remains pending manual approval. Cron job runs succeeded.
 
 ## Approval notification setup and recovery
 
@@ -30,6 +31,7 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
-Verify a second user using real emailed OTP in a separate browser session, demonstrate admin approval and suspension/revocation using ordinary authenticated sessions, and test repeat sign-in. Enable Google only after OAuth configuration is complete. Review mobile and session behavior.
+Second-user real emailed OTP and admin notification are verified. Next, demonstrate admin approval and suspension/revocation using ordinary authenticated sessions, and test repeat sign-in. Enable Google only after OAuth configuration is complete. Review mobile and session behavior.
 
 Phase 1 is not yet release-ready. Email OTP and owner approval work on the local development preview; repeat sign-in, second-user lifecycle tests, Google OAuth and further responsive/session tests remain. SMS, upload, clipboard synchronization, capture, sharing, OCR and E2EE are later phases; no simulated functionality or public deployment.
+
