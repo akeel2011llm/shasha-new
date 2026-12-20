@@ -13,7 +13,8 @@ function publicKey(value: string): boolean {
   try { return JSON.parse(atob(value.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role === 'anon'; }
   catch { return false; }
 }
-export const configured = validUrl(url) && publicKey(key) && !!turnstileSiteKey && !turnstileSiteKey.startsWith('YOUR-');
+// Keep sign-in closed until SMTP, OTP templates and hosted CAPTCHA are configured.
+export const configured = import.meta.env.VITE_AUTH_READY === 'true' && validUrl(url) && publicKey(key) && !!turnstileSiteKey && !turnstileSiteKey.startsWith('YOUR-');
 export const supabase: SupabaseClient | null = configured ? createClient(url,key,{
   auth: { flowType:'pkce', autoRefreshToken:true, persistSession:true, detectSessionInUrl:true },
 }) : null;
