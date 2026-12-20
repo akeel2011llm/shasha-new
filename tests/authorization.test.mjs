@@ -19,7 +19,8 @@ test('Phase 1 real PostgreSQL RLS and RPC negative tests (disposable PGlite)',as
     alter table storage.objects enable row level security;
     grant select,insert,update,delete on storage.objects to authenticated;
   `);
-  await db.exec(await readFile(new URL('../supabase/migrations/202612200001_phase1_access.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261220174941_phase1_access.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261220175027_phase1_audit_hardening.sql',import.meta.url),'utf8'));
   await db.query("insert into auth.users values ($1,'owner@test.invalid',now()),($2,'alice@test.invalid',now()),($3,'bob@test.invalid',now()),($4,'pending@test.invalid',null)",[owner,alice,bob,unverified]);
   assert.equal((await db.query('select count(*)::int as n from public.profiles where status=\'pending\'')).rows[0].n,4);
   const bucket=(await db.query("select public,file_size_limit from storage.buckets where id='shasha-media'")).rows[0];assert.equal(bucket.public,false);assert.equal(Number(bucket.file_size_limit),5242880);
