@@ -10,9 +10,12 @@ test('screenshot reservation enforces ownership and size without granting upload
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
- create table storage.objects(bucket_id text,name text,metadata jsonb);`);
+ create table storage.objects(bucket_id text,name text,metadata jsonb);
+ alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select on storage.objects to authenticated;`);
  await db.exec(await readFile(new URL('../supabase/migrations/20261220174941_phase1_access.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../supabase/phase2_screenshots_draft.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261221052659_phase2_clipboard.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261221054745_phase2_clipboard_sharing.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261221064551_phase2_screenshots.sql',import.meta.url),'utf8'));
  await db.query("insert into auth.users values ($1,'a@test.invalid',now()),($2,'b@test.invalid',now())",[a,b]);await db.exec("update public.profiles set status='approved'");
  const as=async x=>{await db.exec('reset role;set role authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[x]);};
  await as(a);const reserve=()=>db.query('select public.reserve_screenshot($1,$2,$3) p',[id,123,'image/png']);assert.equal((await reserve()).rows[0].p,a+'/'+id);assert.equal((await reserve()).rows[0].p,a+'/'+id);
@@ -25,7 +28,19 @@ test('screenshot reservation enforces ownership and size without granting upload
  await as(a);assert.equal((await db.query('select public.finalize_screenshot($1) ok',[id])).rows[0].ok,false);
  await db.exec('reset role');await db.query("update storage.objects set metadata=$1::jsonb where name=$2",[JSON.stringify({size:123,mimetype:'image/png'}),a+'/'+id]);
  await as(a);assert.equal((await db.query('select public.finalize_screenshot($1) ok',[id])).rows[0].ok,true);
+ assert.equal((await db.query('select public.finalize_screenshot($1) ok',[id])).rows[0].ok,true);
+ assert.equal((await reserve()).rows[0].p,a+'/'+id);
  await as(b);assert.equal((await db.query('select count(*)::int n from public.screenshot_items')).rows[0].n,0);
+ assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,0);
+ await as(a);assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,1);
+ assert.equal((await db.query('select public.manage_screenshot_share($1,$2,true) ok',[id,'b@test.invalid'])).rows[0].ok,true);
+ await as(b);assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,1);
+ assert.equal((await db.query('select public.mark_screenshot_deleting($1) ok',[id])).rows[0].ok,false);
+ await db.exec('reset role');await db.query("update public.profiles set status='suspended' where id=$1",[a]);
+ await as(b);assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,0);
+ await db.exec('reset role');await db.query("update public.profiles set status='approved' where id=$1",[a]);
+ await as(a);assert.equal((await db.query('select public.manage_screenshot_share($1,$2,false) ok',[id,'b@test.invalid'])).rows[0].ok,true);
+ await as(b);assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,0);
  await db.exec('reset role');await db.query("update public.profiles set status='suspended' where id=$1",[a]);await as(a);await assert.rejects(()=>reserve());
  }finally{await db.close();}
 });
