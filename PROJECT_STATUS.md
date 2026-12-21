@@ -34,6 +34,8 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
+Screenshot storage work remains a draft only: quota reservation and finalize rules have local PostgreSQL checks; a bounded upload Edge Function is drafted but not deployed or integrated. The pending-upload cleanup worker, private Storage read and sharing policies, server-side image validation review and live tests are not complete. The user reported local capture preview working; this has not been independently verified from the live page. Ten tests and build passed.
+
 Local screen capture preview is implemented in the development web UI. Screen selection requires a user action and browser permission. The capture remains local; screenshot upload, cloud storage and sharing are not implemented. Typecheck, nine tests and build passed. Browser capture and mobile compatibility need user-assisted verification.
 
 Clipboard expiry: migration 20261221055112 applied to Shasha-Dev. An owner may choose permanent storage, one day or seven days. RLS blocks expired items; a daily database job deletes expired clipboard records. Existing items remain permanent unless changed. Nine local tests, typecheck and build passed; the real scheduled cleanup has not yet been observed. No screenshots or screenshot deletion are covered by this job.
