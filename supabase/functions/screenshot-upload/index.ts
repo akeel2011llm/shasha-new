@@ -30,11 +30,17 @@ Deno.serve(async req=>{
  if(reservation.error||reservation.data!==`${identity.data.user.id}/${id}`)return new Response('Unable to reserve image',{status:403,headers});
  const admin=createClient(base,service,{auth:{persistSession:false}});
  const uploaded=await admin.storage.from('shasha-media').upload(reservation.data,bytes,{contentType:kind,upsert:false});
- if(uploaded.error)return new Response('Upload failed',{status:500,headers});
+ if(uploaded.error){
+   // An identical retry may encounter the object created by an earlier call.
+   const prior=await admin.storage.from('shasha-media').download(reservation.data);
+   if(prior.error||!prior.data||prior.data.size!==size)return new Response('Upload failed',{status:500,headers});
+   const previous=new Uint8Array(await prior.data.arrayBuffer());
+   if(previous.some((byte,index)=>byte!==bytes[index]))return new Response('Upload conflict',{status:409,headers});
+ }
  const completed=await user.rpc('finalize_screenshot',{item_id:id});
  if(completed.error||completed.data!==true){
-   // A separate durable cleanup worker must retry if this removal fails.
-   await admin.storage.from('shasha-media').remove([reservation.data]);
+   // Never remove here: another request may have finalized the same object.
+   // The cleanup worker handles stale pending records after the upload window.
    return new Response('Upload could not be finalized',{status:403,headers});
  }
  return new Response(JSON.stringify({id}),{status:201,headers:{...headers,'Content-Type':'application/json'}});
