@@ -1,0 +1,22 @@
+-- Read the current Supabase secret API key from Vault, without logging it.
+begin;
+create or replace function shasha_private.run_screenshot_cleanup() returns void
+language plpgsql security invoker set search_path='' as $$
+declare secret text; project_url text; result_status integer;
+begin
+ select decrypted_secret into secret from vault.decrypted_secrets where name='shasha_storage_cleanup_service_key';
+ select decrypted_secret into project_url from vault.decrypted_secrets where name='shasha_project_url';
+ if secret is null or secret not like 'sb_secret_%' or project_url is null or project_url !~ '^https://[a-z0-9-]+\.supabase\.co$' then return; end if;
+ begin
+  select r.status into result_status from extensions.http((
+   'POST',project_url||'/functions/v1/screenshot-cleanup',
+   array[extensions.http_header('apikey',secret)],'application/json','{}'
+  )::extensions.http_request) r;
+  if result_status<>204 then raise exception 'Screenshot cleanup failed'; end if;
+ exception when others then
+  raise exception 'Screenshot cleanup failed';
+ end;
+end;
+$$;
+revoke all on function shasha_private.run_screenshot_cleanup() from public,anon,authenticated;
+commit;
