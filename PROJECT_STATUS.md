@@ -32,6 +32,13 @@ Updated 20 December 2026.
 3. Cron runs every two minutes; a separate committed reservation precedes each send. Notices address current verified approved admins only and contain no applicant email or action link. A four-attempt rolling 24-hour pilot cap and three attempts per notification preserve free quota; notices can be delayed during bursts or outages. The admin dashboard remains authoritative. Provider HTTP 2xx means accepted, not delivered.
 4. Verify the queue state with an aggregate query and confirm delivery in Resend, without exposing secrets or identities in logs. To pause, use Cron dashboard to deactivate `shasha-approval-notifications`. Remove/revoke only the dedicated notice key if necessary; keep OTP configuration intact. Do not rewind a failed notification outside the idempotency window without reviewing provider delivery and current account status.
 
+## Latest screenshot checkpoint
+
+- Shasha-Dev cleanup uses secret-key authentication, with a Vault key and a scheduled job. An authenticated invocation returned 204 and an unauthenticated invocation returned 401. The scheduled job is active; deletion of an actual expired image has not yet been observed.
+- The user requested deletion of the test screenshot. A manually invoked cleanup removed both metadata and the Storage object; actual timed expiry cleanup remains untested.
+- The local 4173 preview enables screenshot storage for development. A real approved user captured and saved an image. The second approved account downloaded the shared image, and it disappeared after revocation and refresh. The test image remains in the owner account.
+- Fixed the upload preflight to allow x-client-info. Simplified the preview to show one capture workflow. Typecheck and build passed. Cross-network testing, expiry and actual deletion remain pending. The preview is not a production release.
+
 ## Next checkpoint
 
 Screenshot development setup: migrations 20261221064551 and 20261221064605 are applied in Shasha-Dev. Upload and cleanup Edge Functions are deployed with gateway JWT verification; screenshot upload remains disabled in the UI until cleanup is configured and verified. The cleanup scheduler uses a private Vault secret and synchronous HTTP to avoid exposing a key through the pg_net request table. The scheduler is inert while the secret is missing. Private bucket and RLS remain enabled; direct authenticated inserts and anonymous reads are denied. Thirteen local tests, typecheck and build passed. Real upload, authenticated download, share, revocation, expiry, cleanup and cross-network tests are pending. Developer must not put the service-role credential in source, logs, or chat.
