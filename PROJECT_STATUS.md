@@ -34,6 +34,8 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
+Local screen capture preview is implemented in the development web UI. Screen selection requires a user action and browser permission. The capture remains local; screenshot upload, cloud storage and sharing are not implemented. Typecheck, nine tests and build passed. Browser capture and mobile compatibility need user-assisted verification.
+
 Clipboard expiry: migration 20261221055112 applied to Shasha-Dev. An owner may choose permanent storage, one day or seven days. RLS blocks expired items; a daily database job deletes expired clipboard records. Existing items remain permanent unless changed. Nine local tests, typecheck and build passed; the real scheduled cleanup has not yet been observed. No screenshots or screenshot deletion are covered by this job.
 
 Phase 2 clipboard sharing: migration 20261221054745 applied to Shasha-Dev. The two ordinary signed-in account sessions verified sharing a harmless test item, reading it as recipient, and losing access after revocation and refresh. Eight local tests and build passed. Sharing by exact approved recipient email is limited; no public links. Test items remain in each account. Image storage, device controls, configurable expiry and full Phase 2 testing remain incomplete.
