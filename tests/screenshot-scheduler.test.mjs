@@ -14,8 +14,9 @@ test('cleanup scheduler fails closed without a secret and denies client invocati
  create function extensions.http(req extensions.http_request) returns table(status integer) language plpgsql as $$begin insert into extensions.calls values(req.uri);return query select 204;end$$;
  create function cron.schedule(text,text,text) returns integer language sql as $$select 1$$;`);
  await db.exec(await readFile(new URL('../supabase/migrations/20261221064605_phase2_screenshot_cleanup_schedule.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/phase2_screenshot_cleanup_modern_key_draft.sql',import.meta.url),'utf8'));
  await db.exec('select shasha_private.run_screenshot_cleanup()');assert.equal((await db.query('select count(*)::int n from extensions.calls')).rows[0].n,0);
- await db.exec("insert into vault.decrypted_secrets values ('shasha_storage_cleanup_service_key','eyJ.fake'),('shasha_project_url','https://project.supabase.co')");
+ await db.exec("insert into vault.decrypted_secrets values ('shasha_storage_cleanup_service_key','sb_secret_fake'),('shasha_project_url','https://project.supabase.co')");
  await db.exec('select shasha_private.run_screenshot_cleanup()');assert.equal((await db.query('select count(*)::int n from extensions.calls')).rows[0].n,1);
  await db.exec('set role authenticated');await assert.rejects(()=>db.query('select shasha_private.run_screenshot_cleanup()'));
  }finally{await db.close();}
