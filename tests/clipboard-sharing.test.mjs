@@ -11,7 +11,7 @@ test('clipboard sharing requires approval and respects revocation',async()=>{
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);`);
  for(const f of ['20261220174941_phase1_access.sql','20261221052659_phase2_clipboard.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+f,import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../supabase/phase2_clipboard_sharing_draft.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261221054745_phase2_clipboard_sharing.sql',import.meta.url),'utf8'));
  await db.query("insert into auth.users values ($1,'a@test.invalid',now()),($2,'b@test.invalid',now()),($3,'c@test.invalid',now())",[a,b,c]);
  await db.exec("update public.profiles set status='approved'");
  const as=async x=>{await db.exec('reset role; set role authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[x]);};
