@@ -34,6 +34,8 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
+Screenshot upload and cleanup remain disabled drafts. This iteration added a bounded PNG structure check, tests for malformed and oversized images, a draft cleanup worker and additional canvas cleanup. Eleven local tests, typecheck and build passed. PNG checks do not fully decode image data. Worker authentication, scheduling, upload/cleanup races, screenshot authorization and cross-network transfer remain unverified. No screenshot migration, upload or cleanup worker has been deployed.
+
 Screenshot storage work remains a draft only: quota reservation and finalize rules have local PostgreSQL checks; a bounded upload Edge Function is drafted but not deployed or integrated. The pending-upload cleanup worker, private Storage read and sharing policies, server-side image validation review and live tests are not complete. The user reported local capture preview working; this has not been independently verified from the live page. Ten tests and build passed.
 
 Local screen capture preview is implemented in the development web UI. Screen selection requires a user action and browser permission. The capture remains local; screenshot upload, cloud storage and sharing are not implemented. Typecheck, nine tests and build passed. Browser capture and mobile compatibility need user-assisted verification.
