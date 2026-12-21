@@ -34,9 +34,11 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
-Screenshot upload and cleanup remain disabled drafts. This iteration added a bounded PNG structure check, tests for malformed and oversized images, a draft cleanup worker and additional canvas cleanup. Eleven local tests, typecheck and build passed. PNG checks do not fully decode image data. Worker authentication, scheduling, upload/cleanup races, screenshot authorization and cross-network transfer remain unverified. No screenshot migration, upload or cleanup worker has been deployed.
+Screenshot development setup: migrations 20261221064551 and 20261221064605 are applied in Shasha-Dev. Upload and cleanup Edge Functions are deployed with gateway JWT verification; screenshot upload remains disabled in the UI until cleanup is configured and verified. The cleanup scheduler uses a private Vault secret and synchronous HTTP to avoid exposing a key through the pg_net request table. The scheduler is inert while the secret is missing. Private bucket and RLS remain enabled; direct authenticated inserts and anonymous reads are denied. Thirteen local tests, typecheck and build passed. Real upload, authenticated download, share, revocation, expiry, cleanup and cross-network tests are pending. Developer must not put the service-role credential in source, logs, or chat.
 
-Screenshot storage work remains a draft only: quota reservation and finalize rules have local PostgreSQL checks; a bounded upload Edge Function is drafted but not deployed or integrated. The pending-upload cleanup worker, private Storage read and sharing policies, server-side image validation review and live tests are not complete. The user reported local capture preview working; this has not been independently verified from the live page. Ten tests and build passed.
+Screenshot work includes a bounded PNG structure check, tests for malformed and oversized images, a cleanup worker and additional canvas cleanup. PNG checks do not fully decode image data. Worker authentication, scheduling, upload/cleanup races, screenshot authorization and cross-network transfer remain unverified.
+
+Quota reservation, finalization and private read/sharing rules have local PostgreSQL checks. The user reported local capture preview working; this has not been independently verified from the live page. The screenshot UI remains disabled pending cleanup setup and live tests.
 
 Local screen capture preview is implemented in the development web UI. Screen selection requires a user action and browser permission. The capture remains local; screenshot upload, cloud storage and sharing are not implemented. Typecheck, nine tests and build passed. Browser capture and mobile compatibility need user-assisted verification.
 
