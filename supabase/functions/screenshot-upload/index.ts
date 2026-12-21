@@ -1,0 +1,46 @@
+// Development draft only. Do not deploy until storage policies and durable
+// orphan cleanup are reviewed and tested. No image contents are logged.
+import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
+
+const maxBytes=5*1024*1024;
+const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173']);
+function imageType(bytes:Uint8Array):string|null{
+ const starts=(s:number[])=>s.every((v,i)=>bytes[i]===v);
+ if(bytes.length>=8&&starts([137,80,78,71,13,10,26,10]))return 'image/png';
+ if(bytes.length>=3&&starts([255,216,255]))return 'image/jpeg';
+ if(bytes.length>=12&&starts([82,73,70,70])&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)return 'image/webp';
+ return null;
+}
+Deno.serve(async req=>{
+ const origin=req.headers.get('origin')??'';
+ if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
+ const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-item-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+ if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
+ const token=req.headers.get('authorization')??'';
+ const id=req.headers.get('x-item-id')??'';
+ if(!/^Bearer \S+$/.test(token)||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return new Response('Invalid request',{status:400,headers});
+ const base=Deno.env.get('SUPABASE_URL'),anon=Deno.env.get('SUPABASE_ANON_KEY'),service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+ if(!base||!anon||!service||!req.body)return new Response('Unavailable',{status:503,headers});
+ const user=createClient(base,anon,{global:{headers:{Authorization:token}},auth:{persistSession:false}});
+ const identity=await user.auth.getUser(token.slice(7));
+ if(identity.error||!identity.data.user)return new Response('Unauthorized',{status:401,headers});
+ const approval=await user.rpc('is_approved');
+ if(approval.error||approval.data!==true)return new Response('Forbidden',{status:403,headers});
+ const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
+ try{for(;;){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>maxBytes){await reader.cancel();return new Response('Image too large',{status:413,headers});}chunks.push(part.value);}}catch{return new Response('Invalid body',{status:400,headers});}
+ const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ const kind=imageType(bytes);if(!kind)return new Response('Unsupported image',{status:415,headers});
+ const reservation=await user.rpc('reserve_screenshot',{item_id:id,size_bytes:size,image_type:kind});
+ if(reservation.error||reservation.data!==`${identity.data.user.id}/${id}`)return new Response('Unable to reserve image',{status:403,headers});
+ const admin=createClient(base,service,{auth:{persistSession:false}});
+ const uploaded=await admin.storage.from('shasha-media').upload(reservation.data,bytes,{contentType:kind,upsert:false});
+ if(uploaded.error)return new Response('Upload failed',{status:500,headers});
+ const completed=await user.rpc('finalize_screenshot',{item_id:id});
+ if(completed.error||completed.data!==true){
+   // A separate durable cleanup worker must retry if this removal fails.
+   await admin.storage.from('shasha-media').remove([reservation.data]);
+   return new Response('Upload could not be finalized',{status:403,headers});
+ }
+ return new Response(JSON.stringify({id}),{status:201,headers:{...headers,'Content-Type':'application/json'}});
+});
