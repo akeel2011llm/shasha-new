@@ -1,16 +1,10 @@
 // Development draft only. Do not deploy until storage policies and durable
 // orphan cleanup are reviewed and tested. No image contents are logged.
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
+import {validatePng} from './validate.ts';
 
 const maxBytes=5*1024*1024;
 const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173']);
-function imageType(bytes:Uint8Array):string|null{
- const starts=(s:number[])=>s.every((v,i)=>bytes[i]===v);
- if(bytes.length>=8&&starts([137,80,78,71,13,10,26,10]))return 'image/png';
- if(bytes.length>=3&&starts([255,216,255]))return 'image/jpeg';
- if(bytes.length>=12&&starts([82,73,70,70])&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)return 'image/webp';
- return null;
-}
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
  if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
@@ -30,7 +24,8 @@ Deno.serve(async req=>{
  const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
  try{for(;;){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>maxBytes){await reader.cancel();return new Response('Image too large',{status:413,headers});}chunks.push(part.value);}}catch{return new Response('Invalid body',{status:400,headers});}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
- const kind=imageType(bytes);if(!kind)return new Response('Unsupported image',{status:415,headers});
+ if(!validatePng(bytes))return new Response('Unsupported image',{status:415,headers});
+ const kind='image/png';
  const reservation=await user.rpc('reserve_screenshot',{item_id:id,size_bytes:size,image_type:kind});
  if(reservation.error||reservation.data!==`${identity.data.user.id}/${id}`)return new Response('Unable to reserve image',{status:403,headers});
  const admin=createClient(base,service,{auth:{persistSession:false}});
