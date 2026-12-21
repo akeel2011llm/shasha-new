@@ -8,13 +8,15 @@ const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173']);
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
  if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
- const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-item-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+ const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
  const token=req.headers.get('authorization')??'';
  const id=req.headers.get('x-item-id')??'';
  if(!/^Bearer \S+$/.test(token)||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return new Response('Invalid request',{status:400,headers});
- const base=Deno.env.get('SUPABASE_URL'),anon=Deno.env.get('SUPABASE_ANON_KEY'),service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+ const base=Deno.env.get('SUPABASE_URL');
+ let anon:string|undefined,service:string|undefined;
+ try{anon=JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')??'{}').default;service=JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')??'{}').default;}catch{return new Response('Unavailable',{status:503,headers});}
  if(!base||!anon||!service||!req.body)return new Response('Unavailable',{status:503,headers});
  const user=createClient(base,anon,{global:{headers:{Authorization:token}},auth:{persistSession:false}});
  const identity=await user.auth.getUser(token.slice(7));
