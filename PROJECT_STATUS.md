@@ -34,6 +34,8 @@ Updated 20 December 2026.
 
 ## Next checkpoint
 
+Phase 2 clipboard pilot: migration 20261221052659 applied to Shasha-Dev; private text library connected locally. Live admin session successfully saved and read a harmless development test entry, which remains in that account. RLS is enabled, anonymous access and direct inserts are denied. Local PostgreSQL tests cover owner isolation and suspended access; live cross-account and suspension checks remain pending because the second user was signed out. Seven tests, typecheck and build passed. Text remains until explicitly deleted; pilot limits are 500 items, 5 MiB total and 64 KiB per item. These limits were selected for development and need product review. No end-to-end encryption, image upload or sharing in this phase yet.
+
 Second-user real emailed OTP, admin notification and the approval/suspension/reactivation lifecycle are verified. Next, test repeat sign-in. Enable Google only after OAuth configuration is complete. Review mobile and session behavior.
 
 Phase 1 is not yet release-ready. Email OTP, registration approval and suspension/reactivation work on the local development preview; repeat sign-in, Google OAuth and further responsive/session tests remain. SMS, upload, clipboard synchronization, capture, sharing, OCR and E2EE are later phases; no simulated functionality or public deployment.
