@@ -41,6 +41,11 @@ test('screenshot reservation enforces ownership and size without granting upload
  await db.exec('reset role');await db.query("update public.profiles set status='approved' where id=$1",[a]);
  await as(a);assert.equal((await db.query('select public.manage_screenshot_share($1,$2,false) ok',[id,'b@test.invalid'])).rows[0].ok,true);
  await as(b);assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,0);
+ await as(a);assert.equal((await db.query("select public.set_screenshot_expiry($1,now()+interval '1 day') ok",[id])).rows[0].ok,true);
+ await db.exec('reset role');await db.query("update public.screenshot_items set expires_at=now()-interval '1 second' where id=$1",[id]);
+ await as(a);assert.equal((await db.query('select count(*)::int n from public.screenshot_items')).rows[0].n,0);
+ assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n,0);
+ assert.equal((await db.query('select public.set_screenshot_expiry($1,null) ok',[id])).rows[0].ok,false);
  await db.exec('reset role');await db.query("update public.profiles set status='suspended' where id=$1",[a]);await as(a);await assert.rejects(()=>reserve());
  }finally{await db.close();}
 });
