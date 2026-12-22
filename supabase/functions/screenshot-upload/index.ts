@@ -4,7 +4,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {validatePng} from './validate.ts';
 
 const maxBytes=5*1024*1024;
-const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173']);
+const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173','https://shasha.akeel2011llm.workers.dev']);
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
  if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
