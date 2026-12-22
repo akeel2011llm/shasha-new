@@ -19,11 +19,12 @@ export function ScreenshotLibrary({lang,userId}:{lang:Language;userId:string}){
   try{
    const rows=await supabase.from('screenshot_items').select('id,owner_id,object_path,created_at,expires_at').order('created_at',{ascending:false}).limit(100);
    if(rows.error)throw rows.error;
-   const outcomes=await Promise.allSettled((rows.data as Screenshot[]).map(async row=>{const data=await supabase!.storage.from('shasha-media').download(row.object_path);if(data.error||!data.data)throw new Error('Download unavailable');return {...row,url:URL.createObjectURL(data.data)};}));
+   const created:string[]=[];
+   const outcomes=await Promise.allSettled((rows.data as Screenshot[]).map(async row=>{const existing=current.current.find(item=>item.id===row.id&&item.object_path===row.object_path);if(existing)return {...row,url:existing.url};const data=await supabase!.storage.from('shasha-media').download(row.object_path);if(data.error||!data.data)throw new Error('Download unavailable');const url=URL.createObjectURL(data.data);created.push(url);return {...row,url};}));
    const images=outcomes.filter((v):v is PromiseFulfilledResult<Preview>=>v.status==='fulfilled').map(v=>v.value);
    const incomplete=outcomes.some(v=>v.status==='rejected');
-   if(!mounted.current||version!==sequence.current){images.forEach(x=>URL.revokeObjectURL(x.url));return;}
-   current.current.forEach(x=>URL.revokeObjectURL(x.url));current.current=images;setList(images);setError(incomplete?(lang==='ar'?'تعذر تحميل بعض الصور. حاول التحديث.':'Some screenshots could not load. Try refreshing.'):'');
+   if(!mounted.current||version!==sequence.current){created.forEach(url=>URL.revokeObjectURL(url));return;}
+   const keep=new Set(images.map(item=>item.url));current.current.forEach(x=>{if(!keep.has(x.url))URL.revokeObjectURL(x.url);});current.current=images;setList(images);setError(incomplete?(lang==='ar'?'تعذر تحميل بعض الصور. حاول التحديث.':'Some screenshots could not load. Try refreshing.'):'');
   }catch{if(mounted.current&&version===sequence.current){current.current.forEach(x=>URL.revokeObjectURL(x.url));current.current=[];setList([]);setError(labels[lang].error);}}
  },[lang]);
  useEffect(()=>{mounted.current=true;void load();const timer=window.setInterval(()=>void load(),15000);const focus=()=>void load();window.addEventListener('focus',focus);return()=>{mounted.current=false;sequence.current++;window.clearInterval(timer);window.removeEventListener('focus',focus);current.current.forEach(x=>URL.revokeObjectURL(x.url));current.current=[];};},[load]);
