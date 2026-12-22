@@ -8,8 +8,8 @@ import { ClipboardLibrary } from './ClipboardLibrary';
 type T = (key:CopyKey)=>string;
 type InstallPrompt = Event & { prompt:()=>Promise<void>; userChoice:Promise<{outcome:string}> };
 function Brand({t}:{t:T}) {return <div className="brand"><span className="brand-mark" aria-hidden="true"><i/><i/></span><span>shasha<span className="brand-dot">.</span><small>{t('title')}</small></span></div>;}
-function Header({lang,t,onLang,session,logout,install}:{lang:Language;t:T;onLang:()=>void;session:Session|null;logout:()=>void;install:InstallPrompt|null}) {
-  return <header className="topbar"><Brand t={t}/><div className="top-actions">{install&&<button className="quiet" onClick={()=>void install.prompt()}>{t('install')}</button>}<button className="quiet language" onClick={onLang} lang={lang==='ar'?'en':'ar'}>{t('lang')}</button>{session&&<button className="quiet" onClick={logout}>{t('signOut')}</button>}</div></header>;
+function Header({lang,t,onLang,session,logout,install,onInstall}:{lang:Language;t:T;onLang:()=>void;session:Session|null;logout:()=>void;install:InstallPrompt|null;onInstall:()=>void}) {
+  return <header className="topbar"><Brand t={t}/><div className="top-actions">{install&&<button className="quiet" onClick={onInstall}>{t('install')}</button>}<button className="quiet language" onClick={onLang} lang={lang==='ar'?'en':'ar'}>{t('lang')}</button>{session&&<button className="quiet" onClick={logout}>{t('signOut')}</button>}</div></header>;
 }
 function Notice({children,kind='info'}:{children:React.ReactNode;kind?:'info'|'error'|'success'}){return <div className={`notice ${kind}`} role={kind==='error'?'alert':'status'}>{children}</div>;}
 function SignIn({lang,t,online}:{lang:Language;t:T;online:boolean}) {
@@ -156,7 +156,13 @@ export function App(){
  async function logout(){
   if(!supabase)return;try{const result=await supabase.auth.signOut({scope:'local'});if(result.error)throw result.error;setSession(null);setApproved(false);setProfile(null);setError(null);}catch{setError('signOutError');setApproved(false);setProfile(null);}
  }
- return <div className="app"><Header lang={lang} t={t} onLang={()=>setLang(v=>v==='en'?'ar':'en')} session={session} logout={()=>void logout()} install={install}/>
+ function installApp(){
+  if(!install)return;
+  const prompt=install;
+  setInstall(null);
+  void prompt.prompt().catch(()=>{/* The browser may no longer allow this prompt. */});
+ }
+ return <div className="app"><Header lang={lang} t={t} onLang={()=>setLang(v=>v==='en'?'ar':'en')} session={session} logout={()=>void logout()} install={install} onInstall={installApp}/>
  {boot?<main className="center-shell"><p role="status">{t('checking')}</p></main>:!session?<SignIn lang={lang} t={t} online={online}/>:checking||!profile?<main className="center-shell"><section className="status-card">{error?<><Notice kind="error">{t(error)}</Notice><button className="primary" onClick={reload}>{t('refresh')}</button></>:<p role="status">{t('checking')}</p>}</section></main>:!approved||profile.status!=='approved'?<Pending profile={profile} verified={approved} t={t} reload={reload}/>:<Workspace key={profile.id} profile={profile} t={t} lang={lang} reload={reload}/>}
  <footer className="footer"><span>Shasha · {new Date().getFullYear()}</span><span>{t('appStatus')}</span></footer></div>;
 }
