@@ -10,6 +10,7 @@ export async function captureStill():Promise<Blob> {
     video.muted=true;
     await video.play();
     if (!video.videoWidth || !video.videoHeight) throw new Error('No screen frame is available');
+    if (video.videoWidth <= 2 || video.videoHeight <= 2) throw new Error('empty-frame');
     if (video.videoWidth*video.videoHeight>32_000_000) throw new Error('Screen size exceeds capture limit');
     canvas=document.createElement('canvas');
     canvas.width=video.videoWidth;
