@@ -1,44 +1,486 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
-import type {Language} from '@shasha/shared';
-import {supabase} from './auth';
-import {captureStill} from './capture';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Language } from '@shasha/shared';
+import { supabase } from './auth';
+import { captureStill } from './capture';
+import type { CopyKey, Translator } from './i18n';
+import {
+  filterLibraryItems, formatDate, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, sharedByMe,
+  type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
+} from './library';
+import { RetentionControl, SharePanel, type SharesStatus } from './ItemPanels';
+import { ConfirmDialog, Dialog, EmptyState, FilterChips, Icon, LoadingBlock, Notice } from './ui';
 
-type Screenshot={id:string;owner_id:string;object_path:string;created_at:string;expires_at:string|null};
-type Preview=Screenshot&{url:string};
-const ready=import.meta.env.VITE_SCREENSHOT_READY==='true';
-const labels={
- en:{title:'Screenshots',capture:'Capture screen',save:'Save screenshot',cancel:'Cancel',loading:'Please wait…',unavailable:'Cloud screenshot storage is not enabled yet.',empty:'No saved screenshots.',refresh:'Refresh',error:'Unable to complete the request. Please try again.',oversize:'Image exceeds the 5 MB limit.',recipient:'Recipient email',share:'Share',revoke:'Revoke',done:'Sharing updated.',retention:'Retention',forever:'Until deleted',day:'One day',week:'Seven days',expires:'Expires',delete:'Delete',confirm:'Delete this screenshot? This cannot be undone.',deletePending:'Deletion requested. Cleanup may take a few minutes.',shared:'Shared with you'},
- ar:{title:'لقطات الشاشة',capture:'التقاط شاشة',save:'حفظ لقطة الشاشة',cancel:'إلغاء',loading:'يرجى الانتظار…',unavailable:'حفظ لقطات الشاشة في السحابة غير مفعّل بعد.',empty:'لا توجد لقطات محفوظة.',refresh:'تحديث',error:'تعذر إكمال الطلب. حاول مرة أخرى.',oversize:'حجم الصورة يتجاوز 5 ميغابايت.',recipient:'البريد الإلكتروني للمستلم',share:'مشاركة',revoke:'إلغاء المشاركة',done:'تم تحديث المشاركة.',retention:'مدة الحفظ',forever:'حتى الحذف',day:'يوم واحد',week:'سبعة أيام',expires:'تنتهي في',delete:'حذف',confirm:'هل تريد حذف لقطة الشاشة؟ لا يمكن التراجع عن الحذف.',deletePending:'تم طلب الحذف. قد تستغرق الإزالة بضع دقائق.',shared:'مشاركة معك'}
-};
+const screenshotsReady = import.meta.env.VITE_SCREENSHOT_READY === 'true';
 
-export function ScreenshotLibrary({lang,userId}:{lang:Language;userId:string}){
- const t=labels[lang], [list,setList]=useState<Preview[]>([]),[preview,setPreview]=useState<{blob:Blob;url:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const current=useRef<Preview[]>([]),sequence=useRef(0),mounted=useRef(true),pendingId=useRef<string|null>(null);
- const load=useCallback(async()=>{
-  if(!ready||!supabase)return;const version=++sequence.current;
-  try{
-   const rows=await supabase.from('screenshot_items').select('id,owner_id,object_path,created_at,expires_at').order('created_at',{ascending:false}).limit(100);
-   if(rows.error)throw rows.error;
-   const created:string[]=[];
-   const outcomes=await Promise.allSettled((rows.data as Screenshot[]).map(async row=>{const existing=current.current.find(item=>item.id===row.id&&item.object_path===row.object_path);if(existing)return {...row,url:existing.url};const data=await supabase!.storage.from('shasha-media').download(row.object_path);if(data.error||!data.data)throw new Error('Download unavailable');const url=URL.createObjectURL(data.data);created.push(url);return {...row,url};}));
-   const images=outcomes.filter((v):v is PromiseFulfilledResult<Preview>=>v.status==='fulfilled').map(v=>v.value);
-   const incomplete=outcomes.some(v=>v.status==='rejected');
-   if(!mounted.current||version!==sequence.current){created.forEach(url=>URL.revokeObjectURL(url));return;}
-   const keep=new Set(images.map(item=>item.url));current.current.forEach(x=>{if(!keep.has(x.url))URL.revokeObjectURL(x.url);});current.current=images;setList(images);setError(incomplete?(lang==='ar'?'تعذر تحميل بعض الصور. حاول التحديث.':'Some screenshots could not load. Try refreshing.'):'');
-  }catch{if(mounted.current&&version===sequence.current){current.current.forEach(x=>URL.revokeObjectURL(x.url));current.current=[];setList([]);setError(labels[lang].error);}}
- },[lang]);
- useEffect(()=>{mounted.current=true;void load();const timer=window.setInterval(()=>void load(),15000);const focus=()=>void load();window.addEventListener('focus',focus);return()=>{mounted.current=false;sequence.current++;window.clearInterval(timer);window.removeEventListener('focus',focus);current.current.forEach(x=>URL.revokeObjectURL(x.url));current.current=[];};},[load]);
- useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
- async function capture(){setBusy(true);setError('');try{const blob=await captureStill();if(blob.size>5*1024*1024)throw new Error('oversize');pendingId.current=crypto.randomUUID();setPreview({blob,url:URL.createObjectURL(blob)});}catch(e){setError(e instanceof Error&&e.message==='oversize'?t.oversize:e instanceof Error&&e.message==='empty-frame'?(lang==='ar'?'تعذر التقاط الشاشة. اختر نافذة أخرى.':'The captured image is empty. Choose another window and try again.'):t.error);}finally{setBusy(false);}}
- async function chooseImage(file:File|undefined){if(!file)return;setError('');if(!['image/png','image/jpeg'].includes(file.type)){setError(lang==='ar'?'اختر صورة PNG أو JPEG.':'Choose a PNG or JPEG image.');return;}if(file.size>5*1024*1024){setError(t.oversize);return;}setBusy(true);try{let blob:Blob=file;if(file.type==='image/jpeg'){const bitmap=await createImageBitmap(file);try{if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>32_000_000)throw new Error('invalid-image');const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;try{const context=canvas.getContext('2d');if(!context)throw new Error('invalid-image');context.drawImage(bitmap,0,0);blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('invalid-image')),'image/png'));}finally{canvas.width=0;canvas.height=0;}}finally{bitmap.close();}}if(blob.size>5*1024*1024){setError(t.oversize);return;}pendingId.current=crypto.randomUUID();setPreview({blob,url:URL.createObjectURL(blob)});}catch{setError(t.error);}finally{setBusy(false);}}
- async function save(){if(!ready||!supabase||!preview||!pendingId.current)return;setBusy(true);setError('');try{const result=await supabase.functions.invoke('screenshot-upload',{body:preview.blob,headers:{'x-item-id':pendingId.current,'Content-Type':'application/octet-stream'}});if(result.error||result.data?.id!==pendingId.current)throw new Error('Upload failed');pendingId.current=null;setPreview(null);await load();}catch{setError(t.error);}finally{setBusy(false);}}
- async function remove(id:string){if(!supabase||!window.confirm(t.confirm))return;setBusy(true);setError('');try{const r=await supabase.rpc('mark_screenshot_deleting',{target:id});if(r.error||r.data!==true)throw new Error('Delete failed');setNotice(t.deletePending);await load();}catch{setError(t.error);}finally{setBusy(false);}}
- return <section className="settings-card" style={{marginBlockStart:16}}><div className="section-heading"><h2>{t.title}</h2>{ready&&<button className="secondary small" onClick={()=>void load()}>{t.refresh}</button>}</div>{!ready?<p>{t.unavailable}</p>:<>{typeof navigator.mediaDevices?.getDisplayMedia==='function'?<button className="secondary" disabled={busy} onClick={()=>void capture()}>{t.capture}</button>:<p>{lang==='ar'?'التقط صورة باستخدام هاتفك ثم اختر صورة PNG أو JPEG أدناه.':'Take a screenshot with your phone, then choose the image below.'}</p>}<label htmlFor="screenshot-file" style={{display:"block",marginBlockStart:12}}>{lang==="ar"?"اختيار صورة PNG أو JPEG":"Choose a PNG or JPEG image"}</label><input id="screenshot-file" type="file" accept="image/png,image/jpeg" disabled={busy} onChange={e=>{void chooseImage(e.currentTarget.files?.[0]);e.currentTarget.value="";}}/>{preview&&<div><img alt={t.title} src={preview.url} style={{display:'block',maxWidth:'100%',height:'auto',marginBlock:12}}/><button className="primary" disabled={busy} onClick={()=>void save()}>{t.save}</button><button className="quiet" onClick={()=>{pendingId.current=null;setPreview(null);}}>{t.cancel}</button></div>}{busy&&<p role="status">{t.loading}</p>}{!list.length&&!busy&&!error&&<p>{t.empty}</p>}{list.map(item=><article key={item.id} style={{marginBlockStart:18,borderTop:'1px solid #dce3ef',paddingBlockStart:12}}><img src={item.url} alt={t.title} style={{maxWidth:'100%',height:'auto'}}/><p><a href={item.url} download={'shasha-'+item.id+'.png'}>{lang==='ar'?'تنزيل الصورة':'Download image'}</a></p><p className="muted">{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.created_at))}{item.owner_id!==userId&&` · ${t.shared}`}</p>{item.owner_id===userId&&<><ScreenshotControls item={item} lang={lang} onChanged={()=>void load()}/><button className="danger small" disabled={busy} onClick={()=>void remove(item.id)}>{t.delete}</button></>}</article>)}</>}{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</section>;
-}
+export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId: string; t: Translator }) {
+  const [items, setItems] = useState<ScreenshotPreview[]>([]);
+  const [shares, setShares] = useState<ShareRow[]>([]);
+  const [sharesStatus, setSharesStatus] = useState<SharesStatus>('loading');
+  const [loading, setLoading] = useState(screenshotsReady);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<CopyKey | null>(null);
+  const [notice, setNotice] = useState<CopyKey | null>(null);
+  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | null>(null);
+  const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
-function ScreenshotControls({item,lang,onChanged}:{item:Screenshot;lang:Language;onChanged:()=>void}){
- const t=labels[lang], [email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- async function share(enable:boolean){if(!supabase||!email.trim())return;setBusy(true);setMessage('');try{const r=await supabase.rpc('manage_screenshot_share',{target:item.id,recipient_email:email.trim(),enable_share:enable});if(r.error||r.data!==true)throw new Error('Share failed');setMessage(t.done);}catch{setMessage(t.error);}finally{setBusy(false);}}
- async function expiry(value:string){if(!supabase)return;setBusy(true);setMessage('');try{const date=value==='forever'?null:new Date(Date.now()+Number(value)*86400000).toISOString();const r=await supabase.rpc('set_screenshot_expiry',{target:item.id,expiry:date});if(r.error||r.data!==true)throw new Error('Expiry failed');onChanged();}catch{setMessage(t.error);}finally{setBusy(false);}}
- return <div><label htmlFor={'image-recipient-'+item.id}>{t.recipient}</label><input id={'image-recipient-'+item.id} type="email" dir="ltr" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)}/><button className="secondary small" disabled={busy||!email.trim()} onClick={()=>void share(true)}>{t.share}</button><button className="secondary small" disabled={busy||!email.trim()} onClick={()=>void share(false)}>{t.revoke}</button><label htmlFor={'image-expiry-'+item.id}>{t.retention}</label><select id={'image-expiry-'+item.id} disabled={busy} value={item.expires_at?'custom':'forever'} onChange={e=>void expiry(e.target.value)}><option value="forever">{t.forever}</option>{item.expires_at&&<option value="custom" disabled>{t.expires}: {new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.expires_at))}</option>}<option value="1">{t.day}</option><option value="7">{t.week}</option></select>{message&&<p role="status">{message}</p>}</div>;
+  const itemsRef = useRef<Map<string, ScreenshotPreview>>(new Map());
+  const pendingId = useRef<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  const reloadAgain = useRef(false);
+  const sharesRequest = useRef(0);
+  const loadRef = useRef<(quiet?: boolean) => Promise<void>>(async () => {});
+
+  const refreshShares = useCallback(async () => {
+    if (!screenshotsReady || !supabase) return;
+    const request = ++sharesRequest.current;
+    try {
+      const result = await supabase.rpc('list_screenshot_shares');
+      if (!mounted.current || request !== sharesRequest.current) return;
+      if (result.error) {
+        const unavailable = result.error.code === 'PGRST202' || /list_screenshot_shares/.test(result.error.message);
+        setSharesStatus(unavailable ? 'unavailable' : 'error');
+        return;
+      }
+      setShares((result.data ?? []) as ShareRow[]);
+      setSharesStatus('ready');
+    } catch {
+      if (mounted.current && request === sharesRequest.current) setSharesStatus('error');
+    }
+  }, []);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!screenshotsReady || !supabase) return;
+    if (inFlight.current) {
+      reloadAgain.current = true;
+      return;
+    }
+    inFlight.current = true;
+    if (quiet) setRefreshing(true);
+    else {
+      setLoading(true);
+      setRefreshing(true);
+    }
+    try {
+      const rows = await supabase
+        .from('screenshot_items')
+        .select('id,owner_id,object_path,created_at,expires_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (rows.error) throw rows.error;
+      if (!mounted.current) return;
+      const incoming = rows.data as ScreenshotItem[];
+      const cached = itemsRef.current;
+      const needed = incoming.filter(row => {
+        const previous = cached.get(row.id);
+        return !previous || previous.object_path !== row.object_path;
+      });
+      const created: string[] = [];
+      const outcomes = await Promise.allSettled(needed.map(async row => {
+        const file = await supabase!.storage.from('shasha-media').download(row.object_path);
+        if (file.error || !file.data) throw new Error('Download unavailable');
+        const url = URL.createObjectURL(file.data);
+        created.push(url);
+        return { row, url };
+      }));
+      if (!mounted.current) {
+        created.forEach(url => URL.revokeObjectURL(url));
+        return;
+      }
+      const downloaded = new Map<string, string>();
+      for (const outcome of outcomes) {
+        if (outcome.status === 'fulfilled') downloaded.set(outcome.value.row.id, outcome.value.url);
+      }
+      const next: ScreenshotPreview[] = [];
+      for (const row of incoming) {
+        const previous = cached.get(row.id);
+        if (previous && previous.object_path === row.object_path) {
+          next.push({ ...row, url: previous.url });
+        } else {
+          const url = downloaded.get(row.id);
+          if (url) next.push({ ...row, url });
+        }
+      }
+      const keep = new Set(next.map(item => item.url));
+      for (const url of created) {
+        if (!keep.has(url)) URL.revokeObjectURL(url);
+      }
+      for (const previous of cached.values()) {
+        if (!keep.has(previous.url)) URL.revokeObjectURL(previous.url);
+      }
+      itemsRef.current = new Map(next.map(item => [item.id, item]));
+      setItems(next);
+      setError(outcomes.some(outcome => outcome.status === 'rejected') ? 'loadError' : null);
+      await refreshShares();
+    } catch {
+      if (mounted.current) setError('loadError');
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      if (reloadAgain.current && mounted.current) {
+        reloadAgain.current = false;
+        window.setTimeout(() => void loadRef.current(true), 0);
+      }
+    }
+  }, [refreshShares]);
+  loadRef.current = load;
+
+  useEffect(() => {
+    mounted.current = true;
+    if (screenshotsReady) void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void loadRef.current(true);
+    }, LIBRARY_POLL_MS);
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void loadRef.current(true);
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      mounted.current = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      for (const item of itemsRef.current.values()) URL.revokeObjectURL(item.url);
+      itemsRef.current.clear();
+    };
+  }, [load, userId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview.url);
+  }, [preview]);
+
+  const outgoing = useMemo(() => sharedByMe(shares), [shares]);
+  const counts = useMemo<Record<LibraryFilter, number>>(() => {
+    const owned = items.filter(item => item.owner_id === userId);
+    return {
+      all: items.length,
+      mine: owned.length,
+      incoming: items.length - owned.length,
+      outgoing: owned.filter(item => outgoing.has(item.id)).length,
+    };
+  }, [items, outgoing, userId]);
+  const filtered = useMemo(() => filterLibraryItems(items, filter, userId, outgoing), [filter, items, outgoing, userId]);
+
+  const selected = selectedId ? items.find(item => item.id === selectedId) : undefined;
+  const deleteTarget = deleteId ? items.find(item => item.id === deleteId) : undefined;
+  const canCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+
+  function showPreview(blob: Blob) {
+    pendingId.current = crypto.randomUUID();
+    setPreview({ blob, url: URL.createObjectURL(blob) });
+  }
+
+  async function capture() {
+    if (busy || !screenshotsReady) return;
+    setBusy('capture');
+    setError(null);
+    setNotice(null);
+    try {
+      const blob = await captureStill();
+      if (blob.size > SCREENSHOT_MAX_BYTES) throw new Error('oversize');
+      showPreview(blob);
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return;
+      setError(cause instanceof Error && cause.message === 'oversize' ? 'imageTooLarge' : cause instanceof Error && cause.message === 'empty-frame' ? 'captureEmpty' : 'captureError');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function chooseImage(file: File | undefined) {
+    if (!file || busy) return;
+    setError(null);
+    setNotice(null);
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setError('imageTypeError');
+      return;
+    }
+    if (file.size > SCREENSHOT_MAX_BYTES) {
+      setError('imageTooLarge');
+      return;
+    }
+    setBusy('file');
+    try {
+      let blob: Blob = file;
+      if (file.type === 'image/jpeg') {
+        const bitmap = await createImageBitmap(file);
+        try {
+          if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 32_000_000) throw new Error('invalid-image');
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          try {
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('invalid-image');
+            context.drawImage(bitmap, 0, 0);
+            blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('invalid-image')), 'image/png'));
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        } finally {
+          bitmap.close();
+        }
+      }
+      if (blob.size > SCREENSHOT_MAX_BYTES) {
+        setError('imageTooLarge');
+        return;
+      }
+      showPreview(blob);
+    } catch {
+      setError('imageInvalid');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveScreenshot() {
+    if (!screenshotsReady || !supabase || !preview || !pendingId.current || busy) return;
+    setBusy('upload');
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await supabase.functions.invoke('screenshot-upload', {
+        body: preview.blob,
+        headers: { 'x-item-id': pendingId.current, 'Content-Type': 'application/octet-stream' },
+      });
+      if (result.error || result.data?.id !== pendingId.current) throw new Error('Upload failed');
+      pendingId.current = null;
+      setPreview(null);
+      setNotice('shotSaved');
+      await loadRef.current(true);
+    } catch {
+      setError('uploadError');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function discardPreview() {
+    pendingId.current = null;
+    setPreview(null);
+  }
+
+  function requestDelete(item: ScreenshotPreview) {
+    setSelectedId(null);
+    window.setTimeout(() => setDeleteId(item.id), 0);
+  }
+
+  async function deleteScreenshot() {
+    if (!supabase || !deleteId || busy) return;
+    setBusy('delete');
+    setError(null);
+    try {
+      const result = await supabase.rpc('mark_screenshot_deleting', { target: deleteId });
+      if (result.error || result.data !== true) throw new Error('Delete was not accepted');
+      const removed = itemsRef.current.get(deleteId);
+      if (removed) {
+        URL.revokeObjectURL(removed.url);
+        itemsRef.current.delete(deleteId);
+      }
+      setItems(current => current.filter(item => item.id !== deleteId));
+      setDeleteId(null);
+      setNotice('shotDeleted');
+      void loadRef.current(true);
+    } catch {
+      setError('deleteError');
+      setDeleteId(null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="library-view" aria-labelledby="screenshot-library-title">
+      <header className="view-head">
+        <div>
+          <h1 id="screenshot-library-title">{t('screenshotsTitle')}</h1>
+          <p>{t('screenshotsHint')}</p>
+        </div>
+        {screenshotsReady && (
+          <div className="head-actions">
+            {canCapture && (
+              <button type="button" className="button primary" onClick={() => void capture()} disabled={busy !== null}>
+                <Icon name="image" size={18} />{busy === 'capture' ? '…' : t('capture')}
+              </button>
+            )}
+            <button
+              type="button"
+              className={!canCapture ? 'button primary' : 'button secondary'}
+              onClick={() => fileInput.current?.click()}
+              disabled={busy !== null}
+            >
+              <Icon name="plus" size={18} />{busy === 'file' ? '…' : t('uploadImage')}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              className="sr-only"
+              accept="image/png,image/jpeg"
+              tabIndex={-1}
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                void chooseImage(file);
+              }}
+            />
+          </div>
+        )}
+      </header>
+
+      {!screenshotsReady ? (
+        <div className="panel unavailable-panel">
+          <span className="empty-icon"><Icon name="image" size={26} /></span>
+          <h2>{t('storageUnavailable')}</h2>
+          <p>{t('storageUnavailableHint')}</p>
+        </div>
+      ) : (
+        <>
+          <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
+
+          {preview && (
+            <section className="preview-panel panel" aria-labelledby="preview-title">
+              <div className="preview-copy">
+                <span className="eyebrow">{t('previewTitle')}</span>
+                <h2 id="preview-title">{t('screenshotsTitle')}</h2>
+                <p className="field-hint">{Math.ceil(preview.blob.size / 1024)} KB · PNG</p>
+              </div>
+              <img src={preview.url} alt={t('previewAlt')} />
+              <div className="preview-actions">
+                <button type="button" className="button ghost" onClick={discardPreview} disabled={busy === 'upload'}>{t('discard')}</button>
+                <button type="button" className="button primary" onClick={() => void saveScreenshot()} disabled={busy !== null}>
+                  {busy === 'upload' ? '…' : t('saveScreenshot')}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {(error || notice) && (
+            <div className="library-notices">
+              {error && <Notice kind="error">{t(error)}</Notice>}
+              {notice && !error && <Notice kind="success">{t(notice)}</Notice>}
+            </div>
+          )}
+
+          {items.length > 0 && (
+            <div className="library-tools screenshot-tools">
+              <FilterChips filter={filter} onChange={setFilter} counts={counts} t={t} />
+              <button type="button" className="button ghost small refresh-button" onClick={() => void load(true)} disabled={refreshing || loading} aria-label={t('refresh')}>
+                <Icon name="refresh" size={16} />{refreshing ? '…' : t('refresh')}
+              </button>
+            </div>
+          )}
+
+          {loading && !items.length ? (
+            <LoadingBlock label={t('loading')} />
+          ) : !items.length && !error ? (
+            <EmptyState icon="image" title={t('emptyShotTitle')} hint={t('emptyShotHint')} />
+          ) : filtered.length === 0 && items.length > 0 ? (
+            <EmptyState icon="search" title={t('noShotResults')} hint={t('filterEmpty')} />
+          ) : (
+            <div className="shot-grid">
+              {filtered.map(item => {
+                const itemShares = shares.filter(share => share.item_id === item.id).length;
+                return (
+                  <article className="shot-card panel" key={item.id}>
+                    <button type="button" className="shot-image-button" onClick={() => setSelectedId(item.id)} aria-label={`${t('openShotDetails')}: ${formatDate(item.created_at, lang)}`}>
+                      <img src={item.url} alt={`${t('screenshotAlt')} · ${formatDate(item.created_at, lang, false)}`} loading="lazy" />
+                    </button>
+                    <div className="shot-foot">
+                      <div className="item-meta">
+                        <span>{formatDate(item.created_at, lang)}</span>
+                        {item.expires_at && <span>{t('expiresOn', { date: formatDate(item.expires_at, lang) })}</span>}
+                        {item.owner_id !== userId
+                          ? <span className="tag shared-tag">{t('sharedWithYou')}</span>
+                          : itemShares > 0 && <span className="tag shared-tag">{t('shared')} · {itemShares}</span>}
+                      </div>
+                      <div className="item-actions">
+                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`}>
+                          <Icon name="download" size={16} />{t('download')}
+                        </a>
+                        <button type="button" className="button secondary small" aria-label={t('openShotDetails')} onClick={() => setSelectedId(item.id)}>
+                          {t('details')}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      <Dialog open={!!selected} onClose={() => setSelectedId(null)} labelledBy="shot-details-title" variant="drawer" className="detail-drawer">
+        {selected && (
+          <>
+            <div className="drawer-head">
+              <div>
+                <span className="eyebrow">{t('itemDetails')}</span>
+                <h2 id="shot-details-title">{t('screenshotDetails')}</h2>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setSelectedId(null)} aria-label={t('closeDetails')} data-autofocus>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="drawer-body">
+              <section className="detail-section">
+                <img className="detail-image" src={selected.url} alt={`${t('screenshotAlt')} · ${formatDate(selected.created_at, lang, false)}`} />
+                <div className="detail-facts">
+                  <span>{formatDate(selected.created_at, lang)}</span>
+                  <span>{selected.expires_at ? t('expiresOn', { date: formatDate(selected.expires_at, lang) }) : t('noExpiry')}</span>
+                  {selected.owner_id !== userId && <span className="tag shared-tag">{t('sharedWithYou')}</span>}
+                </div>
+                <a className="button secondary small" href={selected.url} download={`shasha-${selected.id}.png`}>
+                  <Icon name="download" size={16} />{t('downloadImage')}
+                </a>
+              </section>
+
+              {selected.owner_id === userId ? (
+                <>
+                  <SharePanel key={selected.id} kind="screenshot" itemId={selected.id} shares={shares} status={sharesStatus} onChanged={refreshShares} t={t} />
+                  <RetentionControl key={`retention-${selected.id}`} kind="screenshot" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
+                  <section className="detail-section danger-zone">
+                    <button type="button" className="button danger" onClick={() => requestDelete(selected)}>
+                      {t('deleteScreenshot')}
+                    </button>
+                  </section>
+                </>
+              ) : (
+                <p className="detail-hint shared-note">{t('sharedWithYou')}. {t('sharingHint')}</p>
+              )}
+            </div>
+          </>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={t('deleteShotTitle')}
+        message={t('deleteShotHint')}
+        confirmLabel={busy === 'delete' ? '…' : t('delete')}
+        cancelLabel={t('cancel')}
+        busy={busy === 'delete'}
+        tone="danger"
+        onCancel={() => setDeleteId(null)}
+        onConfirm={() => void deleteScreenshot()}
+      />
+    </section>
+  );
 }

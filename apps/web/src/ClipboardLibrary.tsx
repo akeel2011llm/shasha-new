@@ -1,34 +1,422 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
-import type {Language} from '@shasha/shared';
-import {supabase} from './auth';
-import {ScreenCapture} from './ScreenCapture';
-import {ScreenshotLibrary} from './ScreenshotLibrary';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { Language } from '@shasha/shared';
+import { supabase } from './auth';
+import type { CopyKey, Translator } from './i18n';
+import {
+  encodedLength, filterLibraryItems, formatDate, LIBRARY_POLL_MS, sharedByMe, summarizeDiff,
+  TEXT_MAX_BYTES, type LibraryFilter, type ShareRow, type TextItem, type TextMeta,
+} from './library';
+import { SharePanel, RetentionControl, type SharesStatus } from './ItemPanels';
+import { ConfirmDialog, Dialog, EmptyState, FilterChips, Icon, LoadingBlock, Notice } from './ui';
 
-type Item={id:string;owner_id:string;content:string;created_at:string;expires_at:string|null};
-const labels={en:{title:'Clipboard text',hint:'Save text to your private library.',placeholder:'Paste or type text',save:'Save text',refresh:'Refresh',empty:'No saved text yet.',copy:'Copy',remove:'Delete',loading:'Loading…',error:'Unable to complete the request. Check your connection and try again.',copied:'Copied',limit:'Up to 64 KB per item. Text is saved until you delete it.'},ar:{title:'النصوص المنسوخة',hint:'احفظ النص في مكتبتك الخاصة.',placeholder:'الصق النص أو اكتبه',save:'حفظ النص',refresh:'تحديث',empty:'لا توجد نصوص محفوظة بعد.',copy:'نسخ',remove:'حذف',loading:'جارٍ التحميل…',error:'تعذر إكمال الطلب. تحقق من الاتصال وحاول مرة أخرى.',copied:'تم النسخ',limit:'الحد الأقصى 64 كيلوبايت للنص. يبقى النص محفوظاً حتى تحذفه.'}};
-export function ClipboardLibrary({lang,userId}:{lang:Language;userId:string}){
- const t=labels[lang], [items,setItems]=useState<Item[]>([]),[value,setValue]=useState(''),[search,setSearch]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const pending=useRef<{id:string;value:string}|null>(null);
- const mounted=useRef(true);
- const requestNumber=useRef(0);
- const load=useCallback(async(quiet=false)=>{if(!supabase)return;const request=++requestNumber.current;if(!quiet){setBusy(true);setError('');}try{const r=await supabase.from('clipboard_items').select('id,owner_id,content,created_at,expires_at').order('created_at',{ascending:false}).limit(500);if(r.error)throw r.error;if(mounted.current&&request===requestNumber.current){setItems(r.data as Item[]);setError('');}}catch{if(mounted.current&&request===requestNumber.current){setItems([]);setError(labels[lang].error);}}finally{if(mounted.current&&!quiet)setBusy(false);}},[lang]);
- useEffect(()=>{mounted.current=true;void load();const timer=window.setInterval(()=>void load(true),15000);const focus=()=>void load(true);window.addEventListener('focus',focus);return()=>{mounted.current=false;requestNumber.current++;window.clearInterval(timer);window.removeEventListener('focus',focus);};},[load]);
- async function save(){if(!supabase||!value||new TextEncoder().encode(value).length>65536)return;setBusy(true);setError('');if(!pending.current||pending.current.value!==value)pending.current={id:crypto.randomUUID(),value};try{const r=await supabase.rpc('save_clipboard',{item_id:pending.current.id,item_content:value});if(r.error)throw r.error;pending.current=null;setValue('');await load();}catch{setError(t.error);}finally{setBusy(false);}}
- async function remove(id:string){if(!supabase||!window.confirm(lang==='ar'?'هل تريد حذف هذا النص نهائياً؟':'Delete this text permanently?'))return;setBusy(true);setError('');try{const r=await supabase.from('clipboard_items').delete().eq('id',id).select('id');if(r.error||r.data.length!==1)throw new Error('Delete failed');await load();}catch{setError(t.error);}finally{setBusy(false);}}
- async function copyText(content:string){try{await navigator.clipboard.writeText(content);setNotice(t.copied);}catch{setError(t.error);}}
- return <section><div className="section-heading"><div><h1>{t.title}</h1><p>{t.hint}</p></div><button className="secondary small" disabled={busy} onClick={()=>void load()}>{t.refresh}</button></div><div className="settings-card"><label htmlFor="clipboard-text">{t.placeholder}</label><textarea id="clipboard-text" value={value} onChange={e=>setValue(e.target.value)} rows={5} style={{width:'100%',resize:'vertical',marginBlock:'12px',padding:12}}/><p className="muted">{t.limit}</p><button className="primary" disabled={busy||!value||new TextEncoder().encode(value).length>65536} onClick={()=>void save()}>{t.save}</button></div>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{busy&&<p role="status">{t.loading}</p>}{items.length>0&&<div className="settings-card" style={{marginBlockStart:16}}><label htmlFor="clipboard-search">{lang==='ar'?'البحث في النصوص':'Search saved text'}</label><input id="clipboard-search" type="search" value={search} onChange={e=>setSearch(e.target.value)} /></div>}{!busy&&!items.length&&!error&&<p className="empty-text">{t.empty}</p>}{items.length>0&&search&&!items.some(item=>item.content.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))&&<p role="status">{lang==='ar'?'لا توجد نتائج مطابقة.':'No matching text.'}</p>}{items.filter(item=>item.content.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).map(item=><article className="settings-card" style={{marginBlockStart:16}} key={item.id}><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.content}</p><p className="muted">{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.created_at))}</p><div className="row-actions"><button className="secondary small" onClick={()=>void copyText(item.content)}>{t.copy}</button>{item.owner_id===userId&&<><ShareControls id={item.id} lang={lang}/><ExpiryControls id={item.id} expiry={item.expires_at} lang={lang} onChanged={()=>void load()}/><button className="danger small" disabled={busy} onClick={()=>void remove(item.id)}>{t.remove}</button></>}</div></article>)}{import.meta.env.VITE_SCREENSHOT_READY==='true'?<ScreenshotLibrary lang={lang} userId={userId}/>:<ScreenCapture lang={lang}/>}</section>;
+export function ClipboardLibrary({ lang, userId, t }: { lang: Language; userId: string; t: Translator }) {
+  const [items, setItems] = useState<TextItem[]>([]);
+  const [shares, setShares] = useState<ShareRow[]>([]);
+  const [sharesStatus, setSharesStatus] = useState<SharesStatus>('loading');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<CopyKey | null>(null);
+  const [notice, setNotice] = useState<CopyKey | null>(null);
+  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [search, setSearch] = useState('');
+  const [composerOpen, setComposerOpen] = useState(true);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+
+  const itemsRef = useRef<Map<string, TextItem>>(new Map());
+  const pending = useRef<{ id: string; value: string } | null>(null);
+  const mounted = useRef(true);
+  const initialized = useRef(false);
+  const inFlight = useRef(false);
+  const reloadAgain = useRef(false);
+  const sharesRequest = useRef(0);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const newTextRef = useRef<HTMLButtonElement>(null);
+  const wasComposerOpen = useRef(composerOpen);
+  const loadRef = useRef<(quiet?: boolean) => Promise<void>>(async () => {});
+
+  const refreshShares = useCallback(async () => {
+    if (!supabase) return;
+    const request = ++sharesRequest.current;
+    try {
+      const result = await supabase.rpc('list_clipboard_shares');
+      if (!mounted.current || request !== sharesRequest.current) return;
+      if (result.error) {
+        const unavailable = result.error.code === 'PGRST202' || /list_clipboard_shares/.test(result.error.message);
+        setSharesStatus(unavailable ? 'unavailable' : 'error');
+        return;
+      }
+      setShares((result.data ?? []) as ShareRow[]);
+      setSharesStatus('ready');
+    } catch {
+      if (mounted.current && request === sharesRequest.current) setSharesStatus('error');
+    }
+  }, []);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!supabase) return;
+    if (inFlight.current) {
+      reloadAgain.current = true;
+      return;
+    }
+    inFlight.current = true;
+    if (quiet) setRefreshing(true);
+    else {
+      setLoading(true);
+      setRefreshing(true);
+    }
+    try {
+      const metadata = await supabase
+        .from('clipboard_items')
+        .select('id,owner_id,created_at,expires_at')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (metadata.error) throw metadata.error;
+      if (!mounted.current) return;
+      const incoming = metadata.data as TextMeta[];
+      const diff = summarizeDiff<TextMeta>(itemsRef.current, incoming);
+      const fetched = new Map<string, string>();
+      // Keep request URLs small by loading bodies in batches; unchanged items
+      // are never re-fetched.
+      for (let offset = 0; offset < diff.needsContent.length; offset += CONTENT_BATCH) {
+        const ids = diff.needsContent.slice(offset, offset + CONTENT_BATCH);
+        const content = await supabase.from('clipboard_items').select('id,content').in('id', ids);
+        if (content.error) throw content.error;
+        if (!mounted.current) return;
+        for (const row of content.data as { id: string; content: string }[]) fetched.set(row.id, row.content);
+      }
+      const next: TextItem[] = [];
+      const map = new Map<string, TextItem>();
+      for (const meta of incoming) {
+        const previous = itemsRef.current.get(meta.id);
+        const text = previous && !diff.needsContent.includes(meta.id) ? previous.content : fetched.get(meta.id);
+        if (text === undefined) continue;
+        const item = { ...meta, content: text };
+        next.push(item);
+        map.set(item.id, item);
+      }
+      itemsRef.current = map;
+      setItems(next);
+      setError(null);
+      if (!initialized.current) {
+        initialized.current = true;
+        if (next.length) setComposerOpen(false);
+      }
+      await refreshShares();
+    } catch {
+      if (mounted.current) setError('loadError');
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      if (reloadAgain.current && mounted.current) {
+        reloadAgain.current = false;
+        window.setTimeout(() => void loadRef.current(true), 0);
+      }
+    }
+  }, [refreshShares]);
+  loadRef.current = load;
+
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load(true);
+    }, LIBRARY_POLL_MS);
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load(true);
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      mounted.current = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      itemsRef.current.clear();
+    };
+  }, [load, userId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (composerOpen) composerRef.current?.focus({ preventScroll: true });
+    else if (wasComposerOpen.current) newTextRef.current?.focus({ preventScroll: true });
+    wasComposerOpen.current = composerOpen;
+  }, [composerOpen]);
+
+  const outgoing = useMemo(() => sharedByMe(shares), [shares]);
+  const counts = useMemo<Record<LibraryFilter, number>>(() => {
+    const owned = items.filter(item => item.owner_id === userId);
+    return {
+      all: items.length,
+      mine: owned.length,
+      incoming: items.length - owned.length,
+      outgoing: owned.filter(item => outgoing.has(item.id)).length,
+    };
+  }, [items, outgoing, userId]);
+  const filtered = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return filterLibraryItems(items, filter, userId, outgoing)
+      .filter(item => !term || item.content.toLocaleLowerCase().includes(term));
+  }, [filter, items, outgoing, search, userId]);
+
+  const selected = selectedId ? items.find(item => item.id === selectedId) : undefined;
+  const deleteTarget = deleteId ? items.find(item => item.id === deleteId) : undefined;
+  const bytes = encodedLength(value);
+  const tooLarge = bytes > TEXT_MAX_BYTES;
+
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
+    if (!supabase || !value || tooLarge || busy) return;
+    setBusy('save');
+    setError(null);
+    setNotice(null);
+    if (!pending.current || pending.current.value !== value) {
+      pending.current = { id: crypto.randomUUID(), value };
+    }
+    try {
+      const result = await supabase.rpc('save_clipboard', { item_id: pending.current.id, item_content: value });
+      if (result.error) throw result.error;
+      pending.current = null;
+      setValue('');
+      if (itemsRef.current.size > 0) setComposerOpen(false);
+      setNotice('textSaved');
+      await loadRef.current(true);
+    } catch {
+      setError('saveError');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copyText(content: string) {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(content);
+      setNotice('copied');
+    } catch {
+      setError('copyError');
+    }
+  }
+
+  function requestDelete(id: string) {
+    setSelectedId(null);
+    window.setTimeout(() => setDeleteId(id), 0);
+  }
+
+  async function deleteItem() {
+    if (!supabase || !deleteId || busy) return;
+    setBusy('delete');
+    setError(null);
+    try {
+      const result = await supabase.from('clipboard_items').delete().eq('id', deleteId).select('id');
+      if (result.error || result.data.length !== 1) throw new Error('Delete was not accepted');
+      itemsRef.current.delete(deleteId);
+      setItems(current => current.filter(item => item.id !== deleteId));
+      setDeleteId(null);
+      setNotice('textDeleted');
+      void loadRef.current(true);
+    } catch {
+      setError('deleteError');
+      setDeleteId(null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="library-view" aria-labelledby="text-library-title">
+      <header className="view-head">
+        <div>
+          <h1 id="text-library-title">{t('clipboardTitle')}</h1>
+          <p>{t('clipboardHint')}</p>
+        </div>
+        {!composerOpen && (
+          <button ref={newTextRef} type="button" className="button primary" onClick={() => setComposerOpen(true)}>
+            <Icon name="plus" size={18} />{t('newText')}
+          </button>
+        )}
+      </header>
+
+      {composerOpen && (
+        <form className="composer panel" onSubmit={save}>
+          <label className="sr-only" htmlFor="new-text">{t('placeholder')}</label>
+          <textarea
+            ref={composerRef}
+            id="new-text"
+            rows={valuesRows(value)}
+            placeholder={t('placeholder')}
+            value={value}
+            onChange={event => setValue(event.target.value)}
+            disabled={busy === 'save'}
+          />
+          <div className="composer-foot">
+            <p className={tooLarge ? 'field-hint error-text' : 'field-hint'}>
+              {tooLarge ? t('textTooLarge') : t('textLimit')}
+            </p>
+            <div className="composer-actions">
+              {items.length > 0 && (
+                <button type="button" className="button ghost" onClick={() => { setComposerOpen(false); setValue(''); }} disabled={busy === 'save'}>
+                  {t('cancel')}
+                </button>
+              )}
+              <button type="submit" className="button primary" disabled={busy === 'save' || !value || tooLarge}>
+                {busy === 'save' ? '…' : t('saveText')}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {(error || notice) && (
+        <div className="library-notices">
+          {error && <Notice kind="error">{t(error)}</Notice>}
+          {notice && !error && <Notice kind="success">{t(notice)}</Notice>}
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="library-tools">
+          <div className="search-field">
+            <Icon name="search" size={18} />
+            <label className="sr-only" htmlFor="text-search">{t('searchText')}</label>
+            <input
+              id="text-search"
+              type="search"
+              placeholder={t('searchText')}
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              maxLength={200}
+            />
+          </div>
+          <FilterChips filter={filter} onChange={setFilter} counts={counts} t={t} />
+          <button type="button" className="button ghost small refresh-button" onClick={() => void load(true)} disabled={refreshing || loading} aria-label={t('refresh')}>
+            <Icon name="refresh" size={16} />{refreshing ? '…' : t('refresh')}
+          </button>
+        </div>
+      )}
+
+      {loading && !items.length ? (
+        <LoadingBlock label={t('loading')} />
+      ) : !items.length && !error ? (
+        <EmptyState icon="text" title={t('emptyTextTitle')} hint={t('emptyTextHint')} />
+      ) : filtered.length === 0 && items.length > 0 ? (
+        <EmptyState
+          icon="search"
+          title={search.trim() ? t('noTextResults') : t('filterEmpty')}
+          hint={search.trim() ? t('searchText') : t('clipboardHint')}
+          action={search.trim() ? <button type="button" className="button secondary" onClick={() => setSearch('')}>{t('all')}</button> : undefined}
+        />
+      ) : (
+        <div className="text-list">
+          {filtered.map(item => {
+            const itemShares = shares.filter(share => share.item_id === item.id).length;
+            return (
+              <article className="text-item panel" key={item.id}>
+                <p className="text-preview">{item.content}</p>
+                <div className="item-foot">
+                  <div className="item-meta">
+                    <span>{formatDate(item.created_at, lang)}</span>
+                    {item.expires_at && <span>{t('expiresOn', { date: formatDate(item.expires_at, lang) })}</span>}
+                    {item.owner_id !== userId
+                      ? <span className="tag shared-tag">{t('sharedWithYou')}</span>
+                      : itemShares > 0 && <span className="tag shared-tag">{t('shared')} · {itemShares}</span>}
+                  </div>
+                  <div className="item-actions">
+                    <button type="button" className="button quiet small" onClick={() => void copyText(item.content)}>
+                      <Icon name="copy" size={16} />{t('copy')}
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      aria-label={t('openTextDetails')}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      {t('details')}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog open={!!selected} onClose={() => setSelectedId(null)} labelledBy="text-details-title" variant="drawer" className="detail-drawer">
+        {selected && (
+          <>
+            <div className="drawer-head">
+              <div>
+                <span className="eyebrow">{t('itemDetails')}</span>
+                <h2 id="text-details-title">{t('textDetails')}</h2>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setSelectedId(null)} aria-label={t('closeDetails')} data-autofocus>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="drawer-body">
+              <section className="detail-section">
+                <div className="detail-section-head">
+                  <h3>{t('clipboardTitle')}</h3>
+                  <button type="button" className="button quiet small" onClick={() => void copyText(selected.content)}>
+                    <Icon name="copy" size={16} />{t('copy')}
+                  </button>
+                </div>
+                <pre className="full-text" dir="auto">{selected.content}</pre>
+                <div className="detail-facts">
+                  <span>{formatDate(selected.created_at, lang)}</span>
+                  <span>{selected.expires_at ? t('expiresOn', { date: formatDate(selected.expires_at, lang) }) : t('noExpiry')}</span>
+                  {selected.owner_id !== userId && <span className="tag shared-tag">{t('sharedWithYou')}</span>}
+                </div>
+              </section>
+
+              {selected.owner_id === userId ? (
+                <>
+                  <SharePanel key={selected.id} kind="clipboard" itemId={selected.id} shares={shares} status={sharesStatus} onChanged={refreshShares} t={t} />
+                  <RetentionControl key={`retention-${selected.id}`} kind="clipboard" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
+                  <section className="detail-section danger-zone">
+                    <button type="button" className="button danger" onClick={() => requestDelete(selected.id)}>
+                      {t('deleteText')}
+                    </button>
+                  </section>
+                </>
+              ) : (
+                <p className="detail-hint shared-note">{t('sharedWithYou')}. {t('sharingHint')}</p>
+              )}
+            </div>
+          </>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={t('deleteTextTitle')}
+        message={deleteTarget ? `${t('deleteTextHint')}\n\n${deleteTarget.content.slice(0, 180)}${deleteTarget.content.length > 180 ? '…' : ''}` : t('deleteTextHint')}
+        confirmLabel={busy === 'delete' ? '…' : t('delete')}
+        cancelLabel={t('cancel')}
+        busy={busy === 'delete'}
+        tone="danger"
+        onCancel={() => setDeleteId(null)}
+        onConfirm={() => void deleteItem()}
+      />
+    </section>
+  );
 }
 
-function ShareControls({id,lang}:{id:string;lang:Language}){
- const [email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const text=lang==='ar'?{label:'البريد الإلكتروني للمستلم',share:'مشاركة',revoke:'إلغاء المشاركة',done:'تم تحديث المشاركة',error:'تعذر تحديث المشاركة. تحقق من حساب المستلم.'}:{label:'Recipient email',share:'Share',revoke:'Revoke',done:'Sharing updated',error:'Could not update sharing. Check the recipient account.'};
- async function change(enable:boolean){if(!supabase||!email.trim())return;setBusy(true);setMessage('');try{const result=await supabase.rpc('manage_clipboard_share',{target:id,recipient_email:email.trim(),enable_share:enable});if(result.error||result.data!==true)throw new Error('Share failed');setMessage(text.done);}catch{setMessage(text.error);}finally{setBusy(false);}}
- return <div><label htmlFor={'share-'+id}>{text.label}</label><input id={'share-'+id} type="email" dir="ltr" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254}/><button type="button" className="secondary small" disabled={busy||!email.trim()} onClick={()=>void change(true)}>{text.share}</button><button type="button" className="secondary small" disabled={busy||!email.trim()} onClick={()=>void change(false)}>{text.revoke}</button>{message&&<p role="status">{message}</p>}</div>;
-}
+const CONTENT_BATCH = 100;
 
-function ExpiryControls({id,expiry,lang,onChanged}:{id:string;expiry:string|null;lang:Language;onChanged:()=>void}){
- const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const text=lang==='ar'?{label:'مدة الحفظ',forever:'دائم',day:'يوم واحد',week:'سبعة أيام',date:'تنتهي في',error:'تعذر تحديث مدة الحفظ.'}:{label:'Retention',forever:'Until deleted',day:'One day',week:'Seven days',date:'Expires',error:'Could not update retention.'};
- async function change(value:string){if(!supabase)return;setBusy(true);setMessage('');try{const exp=value==='forever'?null:new Date(Date.now()+Number(value)*86400000).toISOString();const r=await supabase.rpc('set_clipboard_expiry',{target:id,expiry:exp});if(r.error||r.data!==true)throw new Error('Expiry update failed');onChanged();}catch{setMessage(text.error);}finally{setBusy(false);}}
- return <div><label htmlFor={'expiry-'+id}>{text.label}</label><select id={'expiry-'+id} disabled={busy} value={expiry?'custom':'forever'} onChange={e=>void change(e.target.value)}><option value="forever">{text.forever}</option>{expiry&&<option value="custom" disabled>{text.date}: {new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(expiry))}</option>}<option value="1">{text.day}</option><option value="7">{text.week}</option></select>{message&&<p role="alert">{message}</p>}</div>;
+function valuesRows(value: string): number {
+  const lines = value.split('\n').length;
+  return Math.min(10, Math.max(4, lines));
 }

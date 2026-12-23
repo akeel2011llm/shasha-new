@@ -1,8 +1,33 @@
-# Shasha | Phase 1 status
+# Shasha | Project status
 
-Updated 20 December 2026.
+Updated 23 December 2026.
 
-## Complete
+## Phase 2 workspace polish (local work, branch `phase2/workspace-polish`, not yet committed or deployed)
+
+Decisions approved for this pass:
+
+- Calm private-workspace redesign keeping the navy/blue identity, with separate Text and Screenshots views.
+- Default retention is Until deleted; One day and Seven days remain available per item.
+- Device/session management is deferred; Account shows read-only profile facts and privacy notes.
+- Share controls live in the item details drawer/modal: recipient list with status, revoke, add, retention, delete.
+- Admin list, counts, search and status filter are server-side (25 per page); admins do not gain access to private libraries.
+- Backend change is additive and versioned: `supabase/migrations/20261223090000_phase2_share_lists.sql` adds `created_at` to screenshot shares and owner-only no-arg `list_clipboard_shares()` / `list_screenshot_shares()` RPCs.
+
+Locally verified on 23 December 2026:
+
+- `npm run typecheck` and `npm run build` pass; `npm test` passes 20 tests, including the PGlite migration test for owner-only share lists, recipient status, revocation, expiry and denial for suspended owners/anonymous callers, plus i18n parity and library-helper tests.
+- Sign-in screen checked in English and Arabic at 320, 390, 768, 1024 and 1440 widths: no horizontal overflow, no undersized controls, RTL layout correct.
+- Workspace views (Text, Screenshots, Account, Access, details drawer, delete confirmation, preview panel) exercised in a temporary headless-browser harness outside the repository with stubbed network responses: 138 checks passed across EN/AR at desktop, tablet and phone widths, with no console errors. Checks covered: filters and counts, search and empty state, metadata-only polling and new-item body fetch, cached screenshot previews, composer focus handling, add/revoke/invalid-email/rejected share, retention changes, delete cancel/confirm, Escape/focus restore/scroll lock, PNG upload and delete, server-side admin paging/search/filter/approve, language toggle, no overflow and all navigation tabs visible. The harness found and we fixed an admin search-debounce bug that reset the page to the first page, and a mobile navigation clipping issue.
+- The temporary harness is QA tooling only; it is not part of the app, which contains no mock data or simulated sign-in.
+
+Not yet verified / pending:
+
+- `20261223090000_phase2_share_lists.sql` has **not** been applied to Shasha-Dev. Until the owner applies it, the app shows the share list as unavailable while item details, sharing mutations, retention and deletion still work.
+- No live Shasha-Dev requests were made for this pass. Live tests still required: apply migration; owner-assisted checks with both approved accounts and clearly labelled disposable items for text and screenshot share/list/revoke, suspended recipient and owner denial, timed expiry and cleanup, real PNG/JPEG upload on desktop and Android, PWA install/relaunch and cross-network use.
+- Screenshot upload remains gated by the ignored local `VITE_SCREENSHOT_READY` flag; the committed example stays `false`.
+- No commits, push or deployment yet. Release readiness is still not claimed (see earlier checkpoints below).
+
+## Phase 1 complete
 
 - Original bilingual React/TypeScript PWA shell, sign-in/OTP client, Google OAuth option, pending/denied states and admin user approval implementation.
 - Dedicated Shasha-Dev Supabase project in CallsDash organization, Mumbai region; project creation quoted $0/month. No existing app was changed.
