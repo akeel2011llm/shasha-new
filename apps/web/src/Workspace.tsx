@@ -21,14 +21,7 @@ export function visibleWorkspaceTabs(role: Profile['role']) {
   return workspaceNav.filter(item => item.tab !== 'admin' || role === 'admin');
 }
 
-const guides: Record<WorkspaceTab, { title: CopyKey; body: CopyKey }> = {
-  clipboard: { title: 'guideTextTitle', body: 'guideTextBody' },
-  screenshots: { title: 'guideShotsTitle', body: 'guideShotsBody' },
-  account: { title: 'guideAccountTitle', body: 'guideAccountBody' },
-  admin: { title: 'guideAdminTitle', body: 'guideAdminBody' },
-};
-
-const checkKeys: CopyKey[] = ['guideCheck1', 'guideCheck2', 'guideCheck3'];
+// (guide rail removed by request)
 
 export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, menuOpen, onMenuClose, saveMode, onSaveModeChange, incomingImport, onImportHandled, importError }: {
   profile: Profile;
@@ -49,8 +42,6 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
   const visibleTabs = visibleWorkspaceTabs(profile.role);
   const initial = profile.email?.slice(0, 1).toUpperCase() || 'S';
   const currentTab: WorkspaceTab = tab === 'admin' && profile.role !== 'admin' ? 'clipboard' : tab;
-  const nextTab = visibleTabs[(visibleTabs.findIndex(item => item.tab === currentTab) + 1) % visibleTabs.length] ?? visibleTabs[0];
-  const guide = guides[currentTab];
 
   // A capture sent from the desktop extension switches straight to the
   // screenshots view, where it becomes an unsaved preview.
@@ -147,60 +138,6 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
             {currentTab === 'admin' && profile.role === 'admin' && <AdminScreen lang={lang} self={profile} onInvalid={reload} t={t} />}
           </div>
         </main>
-
-        <aside className="rail" aria-label={t('guideLabel')}>
-          <section className="card guide">
-            <div className="guide__meta">
-              <span className="eyebrow">{t('guideLabel')}</span>
-              <span className="tag tag--violet">{t('railStorage')}</span>
-            </div>
-            <div className="guide__content is-in" key={currentTab}>
-              <span className="tag tag--sand rail-tag">{t(workspaceNav.find(item => item.tab === currentTab)?.label ?? 'clipboard')}</span>
-              <h2 className="guide__title">{t(guide.title)}</h2>
-              <p>{t(guide.body)}</p>
-              {currentTab === 'screenshots' && (
-                <>
-                  <div className="callout callout--tip">
-                    <span className="callout__icon" aria-hidden="true"><Icon name="scroll" size={16} /></span>
-                    <div>
-                      <div className="callout__title">{t('assistedCapture')}</div>
-                      <p>{t('scrollingTip')}</p>
-                    </div>
-                  </div>
-                  <p className="guide-extra">{t('extensionHint')}</p>
-                </>
-              )}
-              <div className="callout callout--info">
-                <span className="callout__icon" aria-hidden="true"><Icon name="shield" size={16} /></span>
-                <div>
-                  <div className="callout__title">{t('privacyTitle')}</div>
-                  <p>{t('guidePrivacyBody')}</p>
-                </div>
-              </div>
-            </div>
-            {visibleTabs.length > 1 && nextTab && (
-              <div className="guide__nav">
-                <button type="button" className="btn-ghost btn-next" onClick={() => pick(nextTab.tab)}>
-                  <span>{t('railNext')} · {t(nextTab.label)}</span>
-                  <span className="flip-rtl" aria-hidden="true">→</span>
-                </button>
-              </div>
-            )}
-          </section>
-
-          <section className="card rail-checks">
-            <span className="eyebrow">{t('guidesChecks')}</span>
-            <div className="checklist rail-checklist">
-              {checkKeys.map(key => (
-                <div className="rail-check" key={key}>
-                  <span className="rail-check-mark" aria-hidden="true"><Icon name="check" size={13} /></span>
-                  <span>{t(key)}</span>
-                </div>
-              ))}
-            </div>
-            <p className="rail-foot"><Icon name="lock" size={14} /><span>{t('footer')} · {t('appStatus')}</span></p>
-          </section>
-        </aside>
       </div>
     </>
   );

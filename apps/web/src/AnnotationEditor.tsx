@@ -450,23 +450,21 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
                     <button type="button" className={`size-button ${fillShape ? 'active' : ''}`} aria-pressed={fillShape} onClick={() => { setFillShape(true); patchSelected({ fill: true }); }} disabled={toolbarBusy}>{t('shapeFilled')}</button>
                   </div>
                 )}
-                {tool !== 'redact' && (
-                  <div className="annotator-group size-points" role="group" aria-label={t('opacity')}>
-                    <span className="size-label">{t('opacity')}</span>
-                    <input
-                      className="opacity-range"
-                      type="range"
-                      min={10}
-                      max={100}
-                      step={5}
-                      value={opacity}
-                      onChange={event => { const next = clampOpacity(Number(event.target.value)); setOpacity(next); patchSelected({ opacity: next }); }}
-                      disabled={toolbarBusy}
-                      aria-label={t('opacity')}
-                    />
-                    <span className="size-unit">{opacity}%</span>
-                  </div>
-                )}
+                <div className="annotator-group size-points" role="group" aria-label={t('opacity')}>
+                  <span className="size-label">{t('opacity')}</span>
+                  <input
+                    className="opacity-range"
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={opacity}
+                    onChange={event => { const next = clampOpacity(Number(event.target.value)); setOpacity(next); patchSelected({ opacity: next }); }}
+                    disabled={toolbarBusy}
+                    aria-label={t('opacity')}
+                  />
+                  <span className="size-unit">{opacity}%</span>
+                </div>
               </>
             )}
           </div>

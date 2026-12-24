@@ -222,7 +222,7 @@ html[dir="rtl"] .eyebrow { letter-spacing: 0; }
 
 .app__body {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-w);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
 }
