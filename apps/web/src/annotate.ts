@@ -9,7 +9,7 @@ export type Point = { x: number; y: number };
 
 export type Annotation =
   | { id: string; type: 'arrow'; from: Point; to: Point; color: string; size: SizeChoice }
-  | { id: string; type: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: string; size: SizeChoice }
+  | { id: string; type: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: string; size: SizeChoice; fill?: boolean }
   | { id: string; type: 'pen' | 'highlight'; points: Point[]; color: string; size: SizeChoice }
   | { id: string; type: 'text'; x: number; y: number; text: string; color: string; size: SizeChoice; rtl: boolean }
   | { id: string; type: 'step'; x: number; y: number; number: number; color: string; size: SizeChoice }
@@ -341,6 +341,7 @@ export function drawAnnotation(
     const lineWidth = strokeWidth(item.size, width, height);
     ctx.save();
     ctx.strokeStyle = item.color;
+    ctx.fillStyle = item.color;
     ctx.lineWidth = lineWidth;
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -349,6 +350,11 @@ export function drawAnnotation(
       ctx.roundRect(item.x + inset, item.y + inset, Math.max(0, item.w - lineWidth), Math.max(0, item.h - lineWidth), Math.min(lineWidth * 2, item.w / 4, item.h / 4));
     } else {
       ctx.ellipse(item.x + item.w / 2, item.y + item.h / 2, Math.max(1, item.w / 2 - lineWidth / 2), Math.max(1, item.h / 2 - lineWidth / 2), 0, 0, Math.PI * 2);
+    }
+    if (item.fill) {
+      ctx.globalAlpha = 0.22;
+      ctx.fill();
+      ctx.globalAlpha = 1;
     }
     ctx.stroke();
     ctx.restore();

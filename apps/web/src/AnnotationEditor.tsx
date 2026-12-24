@@ -48,6 +48,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const [tool, setTool] = useState<AnnotateTool>('arrow');
   const [color, setColor] = useState<string>(annotationColors[0].value);
   const [size, setSize] = useState<SizeChoice>(DEFAULT_ANNOTATION_SIZE);
+  const [fillShape, setFillShape] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -69,6 +70,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     setOcrText('');
     setOcrStatus('');
     setZoom(1);
+    setFillShape(false);
     setSelectedId(null);
     dragRef.current = null;
     if (!open || !source) {
@@ -112,6 +114,24 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const undo = useCallback(() => { setState(undoAnnotation); setError(null); }, []);
   const redo = useCallback(() => { setState(redoAnnotation); setError(null); }, []);
 
+  function patchSelected(patch: Partial<Extract<Annotation, { type: 'rect' }>> & { color?: string; size?: number; fill?: boolean }) {
+    if (!selectedId) return;
+    setState(current => {
+      const idx = current.items.findIndex(item => item.id === selectedId);
+      if (idx === -1) return current;
+      const item = current.items[idx];
+      if (item.type === 'redact') return current;
+      const nextItem = { ...item, ...patch } as Annotation;
+      // don't create history for no-op
+      if (JSON.stringify(item) === JSON.stringify(nextItem)) return current;
+      const past = [...current.past, current.items];
+      if (past.length > 50) past.shift();
+      const items = current.items.slice();
+      items[idx] = nextItem;
+      return { items, past, future: [] };
+    });
+  }
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -150,7 +170,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     }
     if (drag.tool === 'rect' || drag.tool === 'ellipse') {
       const box = rectFromPoints(drag.start, current);
-      return { id, type: drag.tool, ...box, color, size };
+      return { id, type: drag.tool, ...box, color, size, fill: fillShape };
     }
     if (drag.tool === 'redact') {
       const box = rectFromPoints(drag.start, current);
@@ -178,6 +198,9 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
       const hit = [...state.items].reverse().find(item => hitTestAnnotation(item, point, image.width, image.height));
       if (!hit) { setSelectedId(null); return; }
       setSelectedId(hit.id);
+      if ('color' in hit) setColor(hit.color);
+      if ('size' in hit) setSize(hit.size);
+      if (hit.type === 'rect' || hit.type === 'ellipse') setFillShape(!!hit.fill);
       const handle = hitTestHandle(hit, point, image.width, image.height);
       const drag: Drag = { pointerId: event.pointerId, start: point, tool, points: [point], mode: handle ? 'resize' : 'move', itemId: hit.id, origin: hit, handle: handle ?? undefined };
       dragRef.current = drag;
@@ -395,7 +418,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
                       aria-label={t(colorLabels[option.key])}
                       aria-pressed={color === option.value}
                       title={t(colorLabels[option.key])}
-                      onClick={() => setColor(option.value)}
+                      onClick={() => { setColor(option.value); patchSelected({ color: option.value }); }}
                       disabled={toolbarBusy}
                     >
                       <span aria-hidden="true" style={{ color: readableInk(option.value) }}>✓</span>
@@ -404,20 +427,26 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
                 </div>
                 <div className="annotator-group size-points" role="group" aria-label={t('strokeSize')}>
                   <span className="size-label">{t('strokeSize')}</span>
-                  <button type="button" className="size-step" onClick={() => setSize(s => clampAnnotationSize(Number(s) - 1))} disabled={toolbarBusy || Number(size) <= MIN_ANNOTATION_SIZE} aria-label={t('sizeDecrease')}>−</button>
+                  <button type="button" className="size-step" onClick={() => { const next = clampAnnotationSize(Number(size) - 1); setSize(next); patchSelected({ size: next }); }} disabled={toolbarBusy || Number(size) <= MIN_ANNOTATION_SIZE} aria-label={t('sizeDecrease')}>−</button>
                   <input
                     className="size-number"
                     type="number"
                     min={MIN_ANNOTATION_SIZE}
                     max={MAX_ANNOTATION_SIZE}
                     value={size}
-                    onChange={event => setSize(clampAnnotationSize(Number(event.target.value)))}
+                    onChange={event => { const next = clampAnnotationSize(Number(event.target.value)); setSize(next); patchSelected({ size: next }); }}
                     disabled={toolbarBusy}
                     aria-label={t('strokeSizePoints')}
                   />
                   <span className="size-unit" aria-hidden="true">pt</span>
-                  <button type="button" className="size-step" onClick={() => setSize(s => clampAnnotationSize(Number(s) + 1))} disabled={toolbarBusy || Number(size) >= MAX_ANNOTATION_SIZE} aria-label={t('sizeIncrease')}>+</button>
+                  <button type="button" className="size-step" onClick={() => { const next = clampAnnotationSize(Number(size) + 1); setSize(next); patchSelected({ size: next }); }} disabled={toolbarBusy || Number(size) >= MAX_ANNOTATION_SIZE} aria-label={t('sizeIncrease')}>+</button>
                 </div>
+                {(tool === 'rect' || tool === 'ellipse' || ((selectedId && (() => { const it = state.items.find(i=>i.id===selectedId); return it?.type === 'rect' || it?.type === 'ellipse'; })()))) && (
+                  <div className="annotator-group" role="group" aria-label={t('shapeFill')}>
+                    <button type="button" className={`size-button ${!fillShape ? 'active' : ''}`} aria-pressed={!fillShape} onClick={() => { setFillShape(false); patchSelected({ fill: false }); }} disabled={toolbarBusy}>{t('shapeOutline')}</button>
+                    <button type="button" className={`size-button ${fillShape ? 'active' : ''}`} aria-pressed={fillShape} onClick={() => { setFillShape(true); patchSelected({ fill: true }); }} disabled={toolbarBusy}>{t('shapeFilled')}</button>
+                  </div>
+                )}
               </>
             )}
           </div>
