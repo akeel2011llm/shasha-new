@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --include=dev",
-  "buildCommand": "npm exec -w @shasha/web -- tsc --noEmit && npm exec -w @shasha/web -- vite build --configLoader runner",
+  "buildCommand": "npx --no-install -w @shasha/web tsc --noEmit && npx --no-install -w @shasha/web vite build --configLoader runner",
   "outputDirectory": "apps/web/dist",
   "framework": "vite",
   "rewrites": [
