@@ -1,0 +1,546 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import type { CopyKey, Translator } from './i18n';
+import {
+  annotateTools, annotationColors, blobToCanvas, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
+  detectRtl, distance, drawAnnotation, drawSelection, emptyAnnotationState, exportAnnotatedPng, hitTestAnnotation, hitTestHandle,
+  MAX_ANNOTATION_SIZE, MIN_ANNOTATION_SIZE, moveAnnotation, nextStepNumber, readableInk, rectFromPoints, redoAnnotation,
+  renderAnnotated, resizeAnnotation, undoAnnotation,
+  type AnnotateTool, type Annotation, type AnnotationState, type Point, type SizeChoice,
+} from './annotate';
+import { SCREENSHOT_MAX_BYTES } from './library';
+import { Dialog, Notice } from './ui';
+import { extractTextFromCanvas } from './ocr';
+
+const toolLabels: Record<AnnotateTool, CopyKey> = {
+  select: 'toolSelect', arrow: 'toolArrow', rect: 'toolRect', ellipse: 'toolEllipse', pen: 'toolPen',
+  highlight: 'toolHighlight', text: 'toolText', step: 'toolStep', redact: 'toolRedact',
+};
+const toolGlyphs: Record<AnnotateTool, string> = {
+  select: '▢', arrow: '↗', rect: '▭', ellipse: '◯', pen: '✎', highlight: '🖍', text: 'T', step: '1', redact: '▦',
+};
+const colorLabels: Record<string, CopyKey> = {
+  red: 'colorRed', blue: 'colorBlue', green: 'colorGreen', amber: 'colorAmber', ink: 'colorInk', white: 'colorWhite',
+};
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.25;
+
+type Drag = { pointerId: number; start: Point; tool: AnnotateTool; points: Point[]; mode?: 'draw' | 'move' | 'resize'; itemId?: string; handle?: import('./annotate').ResizeHandle; origin?: Annotation };
+const DRAG_TOOLS: AnnotateTool[] = ['arrow', 'rect', 'ellipse', 'redact', 'pen', 'highlight'];
+
+export type AnnotationResult = { blob: Blob; width: number; height: number };
+
+export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel, onApply, t }: {
+  open: boolean;
+  source: Blob | null;
+  applyLabel: CopyKey;
+  applyHint: CopyKey;
+  onCancel: () => void;
+  onApply: (result: AnnotationResult) => void | Promise<void>;
+  t: Translator;
+}) {
+  const [image, setImage] = useState<HTMLCanvasElement | null>(null);
+  const imageRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const [state, setState] = useState<AnnotationState>(emptyAnnotationState);
+  const [draft, setDraft] = useState<Annotation | null>(null);
+  const [tool, setTool] = useState<AnnotateTool>('arrow');
+  const [color, setColor] = useState<string>(annotationColors[0].value);
+  const [size, setSize] = useState<SizeChoice>(DEFAULT_ANNOTATION_SIZE);
+  const [fillShape, setFillShape] = useState(false);
+  const [opacity, setOpacity] = useState<number>(DEFAULT_ANNOTATION_OPACITY);
+  const [zoom, setZoom] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [error, setError] = useState<CopyKey | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrText, setOcrText] = useState('');
+  const [ocrStatus, setOcrStatus] = useState('');
+  const textInput = useRef<HTMLInputElement>(null);
+
+  // Load the source image whenever the editor opens with a new image.
+  useEffect(() => {
+    let cancelled = false;
+    setState(emptyAnnotationState());
+    setDraft(null);
+    setError(null);
+    setApplying(false);
+    setOcrBusy(false);
+    setOcrText('');
+    setOcrStatus('');
+    setZoom(1);
+    setFillShape(false);
+    setOpacity(DEFAULT_ANNOTATION_OPACITY);
+    setSelectedId(null);
+    dragRef.current = null;
+    if (!open || !source) {
+      if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
+      imageRef.current = null;
+      setImage(null);
+      return;
+    }
+    setImage(null);
+    void blobToCanvas(source).then(canvas => {
+      if (cancelled) { canvas.width = 0; canvas.height = 0; return; }
+      if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
+      imageRef.current = canvas;
+      setImage(canvas);
+    }).catch(() => {
+      if (!cancelled) setError('imageInvalid');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, source]);
+
+  useEffect(() => () => {
+    if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
+  }, []);
+
+  // Repaint the visible canvas from the source, committed marks and draft.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!open || !image || !canvas) return;
+    if (canvas.width !== image.width) canvas.width = image.width;
+    if (canvas.height !== image.height) canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    renderAnnotated(context, image, state.items, image.width, image.height);
+    if (draft) drawAnnotation(context, draft, image.width, image.height, draft.type === 'redact');
+    const selected = selectedId ? state.items.find(item => item.id === selectedId) : null;
+    if (selected) drawSelection(context, selected, image.width, image.height);
+  }, [open, image, state.items, draft, selectedId]);
+
+  const undo = useCallback(() => { setState(undoAnnotation); setError(null); }, []);
+  const redo = useCallback(() => { setState(redoAnnotation); setError(null); }, []);
+
+  function patchSelected(patch: { color?: string; size?: number; fill?: boolean; opacity?: number }) {
+    if (!selectedId) return;
+    setState(current => {
+      const idx = current.items.findIndex(item => item.id === selectedId);
+      if (idx === -1) return current;
+      const item = current.items[idx];
+      if (item.type === 'redact') return current;
+      const nextItem = { ...(item as Record<string, unknown>), ...(patch as Record<string, unknown>) } as unknown as Annotation;
+      // don't create history for no-op
+      if (JSON.stringify(item) === JSON.stringify(nextItem)) return current;
+      const past = [...current.past, current.items];
+      if (past.length > 50) past.shift();
+      const items = current.items.slice();
+      items[idx] = nextItem;
+      return { items, past, future: [] };
+    });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); return; }
+      if ((event.ctrlKey || event.metaKey) && (key === 'y' || (key === 'z' && event.shiftKey))) { event.preventDefault(); redo(); return; }
+      if ((key === 'delete' || key === 'backspace') && selectedId) {
+        event.preventDefault();
+        setState(current => {
+          if (!current.items.some(item => item.id === selectedId)) return current;
+          const past = [...current.past, current.items];
+          if (past.length > 50) past.shift();
+          return { items: current.items.filter(item => item.id !== selectedId), past, future: [] };
+        });
+        setSelectedId(null);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, redo, undo, selectedId]);
+
+  function pointFromEvent(event: ReactPointerEvent<HTMLCanvasElement>): Point {
+    const canvas = canvasRef.current!;
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * (canvas.width / Math.max(1, bounds.width));
+    const y = (event.clientY - bounds.top) * (canvas.height / Math.max(1, bounds.height));
+    return clampPoint({ x, y }, canvas.width - 1, canvas.height - 1);
+  }
+
+  function draftFor(drag: Drag, current: Point): Annotation | null {
+    const id = 'draft';
+    if (drag.tool === 'arrow') {
+      return { id, type: 'arrow', from: drag.start, to: current, color, size, opacity };
+    }
+    if (drag.tool === 'rect' || drag.tool === 'ellipse') {
+      const box = rectFromPoints(drag.start, current);
+      return { id, type: drag.tool, ...box, color, size, fill: fillShape, opacity };
+    }
+    if (drag.tool === 'redact') {
+      const box = rectFromPoints(drag.start, current);
+      return { id, type: 'redact', ...box };
+    }
+    return { id, type: drag.tool === 'highlight' ? 'highlight' : 'pen', points: [...drag.points], color, size, opacity };
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (!image || applying || event.button !== 0) return;
+    event.preventDefault();
+    setError(null);
+    const point = pointFromEvent(event);
+    if (tool === 'select') {
+      const selected = selectedId ? state.items.find(item => item.id === selectedId) : null;
+      if (selected) {
+        const handle = hitTestHandle(selected, point, image.width, image.height);
+        if (handle) {
+          const drag: Drag = { pointerId: event.pointerId, start: point, tool, points: [point], mode: 'resize', itemId: selected.id, origin: selected, handle };
+          dragRef.current = drag;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          return;
+        }
+      }
+      const hit = [...state.items].reverse().find(item => hitTestAnnotation(item, point, image.width, image.height));
+      if (!hit) { setSelectedId(null); return; }
+      setSelectedId(hit.id);
+      if ('color' in hit) setColor(hit.color);
+      if ('size' in hit) setSize(hit.size);
+      if ('opacity' in hit && typeof hit.opacity === 'number') setOpacity(hit.opacity);
+      if (hit.type === 'rect' || hit.type === 'ellipse') setFillShape(!!hit.fill);
+      const handle = hitTestHandle(hit, point, image.width, image.height);
+      const drag: Drag = { pointerId: event.pointerId, start: point, tool, points: [point], mode: handle ? 'resize' : 'move', itemId: hit.id, origin: hit, handle: handle ?? undefined };
+      dragRef.current = drag;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (tool === 'text') {
+      const label = text.trim();
+      if (!label) {
+        setError('textRequired');
+        textInput.current?.focus();
+        return;
+      }
+      const id = crypto.randomUUID();
+      setState(current => commitAnnotation(current, { id, type: 'text', x: point.x, y: point.y, text: label, color, size, rtl: detectRtl(label), opacity }));
+      setSelectedId(id);
+      setText('');
+      return;
+    }
+    if (tool === 'step') {
+      const id = crypto.randomUUID();
+      setState(current => commitAnnotation(current, { id, type: 'step', x: point.x, y: point.y, number: nextStepNumber(current.items), color, size, opacity }));
+      setSelectedId(id);
+      return;
+    }
+    if (!DRAG_TOOLS.includes(tool)) return;
+    const drag: Drag = { pointerId: event.pointerId, start: point, tool, points: [point], mode: 'draw' };
+    dragRef.current = drag;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraft(draftFor(drag, point));
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !image) return;
+    const point = pointFromEvent(event);
+    if (drag.mode === 'move' && drag.itemId && drag.origin) {
+      const dx = point.x - drag.start.x;
+      const dy = point.y - drag.start.y;
+      setState(current => ({ ...current, items: current.items.map(item => item.id === drag.itemId ? moveAnnotation(drag.origin as Annotation, dx, dy) : item) }));
+      return;
+    }
+    if (drag.mode === 'resize' && drag.itemId && drag.origin && drag.handle) {
+      setState(current => ({ ...current, items: current.items.map(item => item.id === drag.itemId ? resizeAnnotation(drag.origin as Annotation, drag.handle!, point) : item) }));
+      return;
+    }
+    if (drag.tool === 'pen' || drag.tool === 'highlight') {
+      const last = drag.points[drag.points.length - 1];
+      if (distance(last, point) < Math.max(2, Math.min(image.width, image.height) * 0.0015)) return;
+      if (drag.points.length > 2000) return;
+      drag.points.push(point);
+    }
+    setDraft(draftFor(drag, point));
+  }
+
+  function finishDrag(event: ReactPointerEvent<HTMLCanvasElement>, cancelled: boolean) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.mode === 'move' || drag.mode === 'resize') {
+      dragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      if (cancelled && drag.origin && drag.itemId) {
+        const origin = drag.origin;
+        setState(current => ({ ...current, items: current.items.map(item => item.id === drag.itemId ? origin : item) }));
+      } else if (drag.origin && drag.itemId) {
+        // commit the move/resize as one history step
+        setState(current => {
+          const moved = current.items.find(item => item.id === drag.itemId);
+          if (!moved) return current;
+          const before = current.items.map(item => item.id === drag.itemId ? (drag.origin as Annotation) : item);
+          const past = [...current.past, before];
+          if (past.length > 50) past.shift();
+          return { items: current.items, past, future: [] };
+        });
+      }
+      return;
+    }
+    const endPoint = pointFromEvent(event);
+    if ((drag.tool === 'pen' || drag.tool === 'highlight') && distance(drag.points[drag.points.length - 1], endPoint) >= 0.5) {
+      drag.points.push(endPoint);
+    }
+    const annotation = draftFor(drag, endPoint);
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setDraft(null);
+    if (cancelled || !annotation || !image) return;
+    const minSpan = Math.max(3, Math.min(image.width, image.height) * 0.005);
+    let valid = true;
+    if (annotation.type === 'arrow') valid = distance(annotation.from, annotation.to) >= minSpan;
+    else if (annotation.type === 'rect' || annotation.type === 'ellipse' || annotation.type === 'redact') {
+      valid = annotation.w >= minSpan && annotation.h >= minSpan;
+    } else if (annotation.type === 'pen' || annotation.type === 'highlight') valid = annotation.points.length >= 1;
+    if (valid) {
+      const id = crypto.randomUUID();
+      setState(current => commitAnnotation(current, { ...annotation, id } as Annotation));
+      setSelectedId(id);
+    }
+  }
+
+  const hint = error ? t(error) : null;
+  const canApply = !!image && !applying && !ocrBusy;
+  const toolbarBusy = applying || ocrBusy;
+
+  async function apply() {
+    if (!image || applying) return;
+    setApplying(true);
+    setError(null);
+    try {
+      const blob = await exportAnnotatedPng(image, state.items);
+      if (blob.size > SCREENSHOT_MAX_BYTES) {
+        setError('annotatedTooLarge');
+        setApplying(false);
+        return;
+      }
+      await onApply({ blob, width: image.width, height: image.height });
+    } catch {
+      setError('annotateExportError');
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  async function runOcr() {
+    if (!image || ocrBusy) return;
+    setOcrBusy(true);
+    setError(null);
+    setOcrStatus(t('ocrStarting'));
+    try {
+      const selected = selectedId ? state.items.find(item => item.id === selectedId) : null;
+      let area = null as null | { x: number; y: number; w: number; h: number };
+      if (selected) {
+        if (selected.type === 'rect' || selected.type === 'ellipse' || selected.type === 'redact') {
+          area = { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
+        } else if (selected.type === 'arrow') {
+          const x = Math.min(selected.from.x, selected.to.x); const y = Math.min(selected.from.y, selected.to.y);
+          area = { x, y, w: Math.max(1, Math.abs(selected.to.x - selected.from.x)), h: Math.max(1, Math.abs(selected.to.y - selected.from.y)) };
+        } else if (selected.type === 'step') {
+          const r = Math.max(20, selected.size * 4);
+          area = { x: selected.x - r, y: selected.y - r, w: r * 2, h: r * 2 };
+        }
+      }
+      const result = await extractTextFromCanvas(image, area, progress => {
+        setOcrStatus(`${progress.status} ${Math.round(progress.progress * 100)}%`);
+      });
+      setOcrText(result.text);
+      setOcrStatus(result.text ? t('ocrDone') : t('ocrEmpty'));
+    } catch {
+      setError('ocrError');
+      setOcrStatus('');
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={() => { if (!applying) onCancel(); }} labelledBy="annotate-title" className="annotator-dialog">
+      <div className="annotator">
+        <header className="annotator-head">
+          <div>
+            <span className="eyebrow">{t('screenshots')}</span>
+            <h2 id="annotate-title">{t('annotateTitle')}</h2>
+          </div>
+          <button type="button" className="icon-button" onClick={onCancel} disabled={applying} aria-label={t('close')} data-autofocus>
+            <svg className="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+
+        <p className="annotator-hint">{t('annotateHint')}</p>
+
+        <div className="annotator-toolbar">
+          <div className="annotator-group" role="group" aria-label={t('toolGroup')}>
+            {annotateTools.map(item => (
+              <button
+                key={item}
+                type="button"
+                className={`tool-button ${tool === item ? 'active' : ''}`}
+                aria-pressed={tool === item}
+                onClick={() => { setTool(item); setError(null); }}
+                disabled={toolbarBusy}
+                title={t(toolLabels[item])}
+              >
+                <span className="tool-glyph" aria-hidden="true">{toolGlyphs[item]}</span>
+                <span>{t(toolLabels[item])}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="annotator-row">
+            {tool === 'text' && (
+              <div className="annotator-field">
+                <label htmlFor="annotate-text">{t('textLabel')}</label>
+                <input
+                  ref={textInput}
+                  id="annotate-text"
+                  type="text"
+                  dir="auto"
+                  maxLength={120}
+                  placeholder={t('textLabelPlaceholder')}
+                  value={text}
+                  onChange={event => { setText(event.target.value); if (error === 'textRequired') setError(null); }}
+                  disabled={toolbarBusy}
+                />
+              </div>
+            )}
+
+            {tool !== 'redact' && (
+              <>
+                <div className="annotator-group" role="group" aria-label={t('colorGroup')}>
+                  {annotationColors.map(option => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      className={`swatch-button ${color === option.value ? 'active' : ''}`}
+                      style={{ background: option.value }}
+                      aria-label={t(colorLabels[option.key])}
+                      aria-pressed={color === option.value}
+                      title={t(colorLabels[option.key])}
+                      onClick={() => { setColor(option.value); patchSelected({ color: option.value }); }}
+                      disabled={toolbarBusy}
+                    >
+                      <span aria-hidden="true" style={{ color: readableInk(option.value) }}>✓</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="annotator-group size-points" role="group" aria-label={t('strokeSize')}>
+                  <span className="size-label">{t('strokeSize')}</span>
+                  <button type="button" className="size-step" onClick={() => { const next = clampAnnotationSize(Number(size) - 1); setSize(next); patchSelected({ size: next }); }} disabled={toolbarBusy || Number(size) <= MIN_ANNOTATION_SIZE} aria-label={t('sizeDecrease')}>−</button>
+                  <input
+                    className="size-number"
+                    type="number"
+                    min={MIN_ANNOTATION_SIZE}
+                    max={MAX_ANNOTATION_SIZE}
+                    value={size}
+                    onChange={event => { const next = clampAnnotationSize(Number(event.target.value)); setSize(next); patchSelected({ size: next }); }}
+                    disabled={toolbarBusy}
+                    aria-label={t('strokeSizePoints')}
+                  />
+                  <span className="size-unit" aria-hidden="true">pt</span>
+                  <button type="button" className="size-step" onClick={() => { const next = clampAnnotationSize(Number(size) + 1); setSize(next); patchSelected({ size: next }); }} disabled={toolbarBusy || Number(size) >= MAX_ANNOTATION_SIZE} aria-label={t('sizeIncrease')}>+</button>
+                </div>
+                {(tool === 'rect' || tool === 'ellipse' || ((selectedId && (() => { const it = state.items.find(i=>i.id===selectedId); return it?.type === 'rect' || it?.type === 'ellipse'; })()))) && (
+                  <div className="annotator-group" role="group" aria-label={t('shapeFill')}>
+                    <button type="button" className={`size-button ${!fillShape ? 'active' : ''}`} aria-pressed={!fillShape} onClick={() => { setFillShape(false); patchSelected({ fill: false }); }} disabled={toolbarBusy}>{t('shapeOutline')}</button>
+                    <button type="button" className={`size-button ${fillShape ? 'active' : ''}`} aria-pressed={fillShape} onClick={() => { setFillShape(true); patchSelected({ fill: true }); }} disabled={toolbarBusy}>{t('shapeFilled')}</button>
+                  </div>
+                )}
+                <div className="annotator-group size-points" role="group" aria-label={t('opacity')}>
+                  <span className="size-label">{t('opacity')}</span>
+                  <input
+                    className="opacity-range"
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={opacity}
+                    onChange={event => { const next = clampOpacity(Number(event.target.value)); setOpacity(next); patchSelected({ opacity: next }); }}
+                    disabled={toolbarBusy}
+                    aria-label={t('opacity')}
+                  />
+                  <span className="size-unit">{opacity}%</span>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="annotator-history">
+            <button type="button" className="button ghost small" onClick={undo} disabled={!state.past.length || toolbarBusy}>{t('undo')}</button>
+            <button type="button" className="button ghost small" onClick={redo} disabled={!state.future.length || toolbarBusy}>{t('redo')}</button>
+            <button
+              type="button"
+              className="button ghost small"
+              onClick={() => { if (!selectedId) return; setState(current => { const past = [...current.past, current.items]; if (past.length > 50) past.shift(); return { items: current.items.filter(item => item.id !== selectedId), past, future: [] }; }); setSelectedId(null); }}
+              disabled={!selectedId || toolbarBusy}
+            >
+              {t('deleteSelected')}
+            </button>
+            <button
+              type="button"
+              className="button ghost small"
+              onClick={() => { dragRef.current = null; setDraft(null); setSelectedId(null); setState(emptyAnnotationState()); setError(null); }}
+              disabled={!state.items.length || toolbarBusy}
+            >
+              {t('clearAnnotations')}
+            </button>
+            <button type="button" className="button ghost small" onClick={() => void runOcr()} disabled={!image || toolbarBusy}>{ocrBusy ? t('ocrWorking') : t('extractText')}</button>
+          </div>
+        </div>
+
+        {hint && <Notice kind="error">{hint}</Notice>}
+        {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
+        {ocrText ? (
+          <div className="ocr-result">
+            <div className="ocr-result-head">
+              <strong>{t('ocrResult')}</strong>
+              <button type="button" className="button ghost small" onClick={() => { void navigator.clipboard?.writeText(ocrText); }}>{t('copyText')}</button>
+            </div>
+            <textarea className="ocr-text" value={ocrText} readOnly rows={4} dir="auto" />
+          </div>
+        ) : null}
+
+        <div className="annotator-zoom" role="group" aria-label={t('zoom')}>
+          <button type="button" className="button ghost small" onClick={() => setZoom(z => Math.max(MIN_ZOOM, +(z - ZOOM_STEP).toFixed(2)))} disabled={!image || zoom <= MIN_ZOOM} aria-label={t('zoomOut')}>−</button>
+          <button type="button" className="button ghost small zoom-readout" onClick={() => setZoom(1)} disabled={!image} title={t('zoomReset')}>{Math.round(zoom * 100)}%</button>
+          <button type="button" className="button ghost small" onClick={() => setZoom(z => Math.min(MAX_ZOOM, +(z + ZOOM_STEP).toFixed(2)))} disabled={!image || zoom >= MAX_ZOOM} aria-label={t('zoomIn')}>+</button>
+          <button type="button" className="button ghost small" onClick={() => setZoom(1)} disabled={!image || zoom === 1}>{t('zoomFit')}</button>
+        </div>
+
+        <div className="annotator-stage">
+          {image ? (
+            <div className="annotator-canvas-wrap">
+              <canvas
+                ref={canvasRef}
+                className={`annotator-canvas tool-${tool}`}
+                role="img"
+                aria-label={t('annotateTitle')}
+                style={{ width: Math.max(1, Math.round(image.width * zoom)), height: Math.max(1, Math.round(image.height * zoom)) }}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={event => finishDrag(event, false)}
+                onPointerCancel={event => finishDrag(event, true)}
+              />
+            </div>
+          ) : !error ? (
+            <div className="annotator-loading" role="status"><span className="spinner" aria-hidden="true" />{t('loading')}</div>
+          ) : null}
+        </div>
+
+        <footer className="annotator-foot">
+          <p className="field-hint">{t(applyHint)}</p>
+          <div className="annotator-actions">
+            <button type="button" className="button ghost" onClick={onCancel} disabled={applying}>{t('cancel')}</button>
+            <button type="button" className="button primary" onClick={() => void apply()} disabled={!canApply}>
+              {applying ? '…' : t(applyLabel)}
+            </button>
+          </div>
+        </footer>
+      </div>
+    </Dialog>
+  );
+}
