@@ -6,13 +6,14 @@ import {
   encodedLength, filterLibraryItems, formatDate, LIBRARY_POLL_MS, sharedByMe, summarizeDiff,
   TEXT_MAX_BYTES, type LibraryFilter, type ShareRow, type TextItem, type TextMeta,
 } from './library';
-import { SharePanel, RetentionControl, type SharesStatus } from './ItemPanels';
+import { SharePanel, RetentionControl, useRecipientDirectory, type SharesStatus } from './ItemPanels';
 import { ConfirmDialog, Dialog, EmptyState, FilterChips, Icon, LoadingBlock, Notice } from './ui';
 
 export function ClipboardLibrary({ lang, userId, t }: { lang: Language; userId: string; t: Translator }) {
   const [items, setItems] = useState<TextItem[]>([]);
   const [shares, setShares] = useState<ShareRow[]>([]);
   const [sharesStatus, setSharesStatus] = useState<SharesStatus>('loading');
+  const recipients = useRecipientDirectory();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<CopyKey | null>(null);
@@ -383,7 +384,7 @@ export function ClipboardLibrary({ lang, userId, t }: { lang: Language; userId: 
 
               {selected.owner_id === userId ? (
                 <>
-                  <SharePanel key={selected.id} kind="clipboard" itemId={selected.id} shares={shares} status={sharesStatus} onChanged={refreshShares} t={t} />
+                  <SharePanel key={selected.id} kind="clipboard" itemId={selected.id} shares={shares} status={sharesStatus} recipients={recipients} onRefreshRecipients={recipients.refresh} onChanged={refreshShares} t={t} />
                   <RetentionControl key={`retention-${selected.id}`} kind="clipboard" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
                   <section className="detail-section danger-zone">
                     <button type="button" className="button danger" onClick={() => requestDelete(selected.id)}>

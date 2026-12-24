@@ -1,0 +1,52 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  commitAnnotation, detectRtl, emptyAnnotationState, nextStepNumber, readableInk, rectFromPoints,
+  redoAnnotation, undoAnnotation,
+} from '../apps/web/src/annotate.ts';
+
+const arrow = (id) => ({id, type: 'arrow', from: {x: 1, y: 2}, to: {x: 30, y: 40}, color: '#e5484d', size: 2});
+
+test('annotation history supports commit, undo, redo and clears redo on a new mark', () => {
+  let state = emptyAnnotationState();
+  state = commitAnnotation(state, arrow('a'));
+  state = commitAnnotation(state, arrow('b'));
+  assert.deepEqual(state.items.map(item => item.id), ['a', 'b']);
+  state = undoAnnotation(state);
+  assert.deepEqual(state.items.map(item => item.id), ['a']);
+  state = redoAnnotation(state);
+  assert.deepEqual(state.items.map(item => item.id), ['a', 'b']);
+  state = undoAnnotation(state);
+  state = commitAnnotation(state, arrow('c'));
+  assert.deepEqual(state.items.map(item => item.id), ['a', 'c']);
+  assert.deepEqual(state.future, []);
+  state = undoAnnotation(state);
+  state = undoAnnotation(state);
+  assert.deepEqual(state.items, []);
+  assert.equal(undoAnnotation(state), state);
+});
+
+test('step numbers continue after the highest visible marker', () => {
+  assert.equal(nextStepNumber([]), 1);
+  assert.equal(nextStepNumber([
+    {id: 's1', type: 'step', x: 0, y: 0, number: 1, color: '#e5484d', size: 2},
+    arrow('a'),
+    {id: 's2', type: 'step', x: 0, y: 0, number: 3, color: '#e5484d', size: 2},
+  ]), 4);
+});
+
+test('text direction follows the first strong character', () => {
+  assert.equal(detectRtl('مرحبا'), true);
+  assert.equal(detectRtl('  "سلام" 123'), true);
+  assert.equal(detectRtl('Hello'), false);
+  assert.equal(detectRtl('123 - !'), false);
+  assert.equal(detectRtl(''), false);
+});
+
+test('geometry helpers normalize rectangles and pick readable marker ink', () => {
+  assert.deepEqual(rectFromPoints({x: 50, y: 20}, {x: 10, y: 55}), {x: 10, y: 20, w: 40, h: 35});
+  assert.equal(readableInk('#f2b01e'), '#111827');
+  assert.equal(readableInk('#2563eb'), '#ffffff');
+  assert.equal(readableInk('#ffffff'), '#111827');
+  assert.equal(readableInk('#111827'), '#ffffff');
+});

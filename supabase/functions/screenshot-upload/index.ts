@@ -8,7 +8,7 @@ const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173','h
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
  if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
- const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+ const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id, x-replace','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
  const token=req.headers.get('authorization')??'';
@@ -27,6 +27,20 @@ Deno.serve(async req=>{
  try{for(;;){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>maxBytes){await reader.cancel();return new Response('Image too large',{status:413,headers});}chunks.push(part.value);}}catch{return new Response('Invalid body',{status:400,headers});}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
  if(!validatePng(bytes))return new Response('Unsupported image',{status:415,headers});
+ if(req.headers.get('x-replace')==='true'){
+  // Replace an existing active image in place: ownership, active state and
+  // quota are checked before Storage is overwritten, and metadata is only
+  // finalized after Storage confirms the new object. Sharing is unchanged.
+  const prepared=await user.rpc('prepare_screenshot_replace',{target:id,new_size:size});
+  if(prepared.error||prepared.data!==true)return new Response('Unable to replace image',{status:403,headers});
+  const storageAdmin=createClient(base,service,{auth:{persistSession:false}});
+  const path=`${identity.data.user.id}/${id}`;
+  const replaced=await storageAdmin.storage.from('shasha-media').upload(path,bytes,{contentType:'image/png',upsert:true});
+  if(replaced.error)return new Response('Upload failed',{status:500,headers});
+  const finalized=await user.rpc('finalize_screenshot_replace',{target:id,new_size:size});
+  if(finalized.error||finalized.data!==true)return new Response('Upload could not be finalized',{status:403,headers});
+  return new Response(JSON.stringify({id,replaced:true}),{status:200,headers:{...headers,'Content-Type':'application/json'}});
+ }
  const kind='image/png';
  const reservation=await user.rpc('reserve_screenshot',{item_id:id,size_bytes:size,image_type:kind});
  if(reservation.error||reservation.data!==`${identity.data.user.id}/${id}`)return new Response('Unable to reserve image',{status:403,headers});

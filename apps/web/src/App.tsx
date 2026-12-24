@@ -1,37 +1,82 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { Language, Profile } from '@shasha/shared';
 import { copy, type CopyKey, type Translator } from './i18n';
 import { configured, supabase } from './auth';
 import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
-import { Workspace } from './Workspace';
+import { Workspace, visibleWorkspaceTabs, type WorkspaceTab } from './Workspace';
+import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
 
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+type Theme = 'light' | 'dark';
 
-function Header({ t, onLang, session, logout, install, onInstall }: {
+function initialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem('shasha-theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch { /* Storage can be blocked. */ }
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function Header({ t, onLang, session, logout, install, onInstall, nav, menuOpen, onMenu, theme, onTheme }: {
   t: Translator;
   onLang: () => void;
   session: Session | null;
   logout: () => void;
   install: InstallPrompt | null;
   onInstall: () => void;
+  nav: { tab: WorkspaceTab; onChange: (tab: WorkspaceTab) => void; tabs: ReturnType<typeof visibleWorkspaceTabs> } | null;
+  menuOpen: boolean;
+  onMenu: () => void;
+  theme: Theme;
+  onTheme: () => void;
 }) {
   return (
     <header className="topbar">
+      {nav && (
+        <button
+          type="button"
+          className="icon-btn menu-btn"
+          onClick={onMenu}
+          aria-label={menuOpen ? t('closeMenu') : t('openMenu')}
+          aria-expanded={menuOpen}
+        >
+          <Icon name="menu" size={18} />
+        </button>
+      )}
       <Brand t={t} />
+      {nav && (
+        <nav className="nav" aria-label={t('navLabel')}>
+          {nav.tabs.map(item => (
+            <button
+              key={item.tab}
+              type="button"
+              className={`nav__item ${nav.tab === item.tab ? 'btn-pop is-active' : ''}`}
+              aria-current={nav.tab === item.tab ? 'page' : undefined}
+              onClick={() => nav.onChange(item.tab)}
+            >
+              <Icon name={item.icon} size={16} />
+              <span>{t(item.label)}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       <div className="top-actions">
         {install && (
-          <button type="button" className="button quiet small install-action" onClick={onInstall} aria-label={t('install')}>
+          <button type="button" className="btn-ghost btn-sm install-action" onClick={onInstall} aria-label={t('install')}>
             <Icon name="download" size={15} /><span className="install-label">{t('install')}</span>
           </button>
         )}
-        <button type="button" className="button quiet small" onClick={onLang} lang={t('lang') === 'English' ? 'en' : 'ar'}>
-          {t('lang')}
+        <button type="button" className="btn-ghost btn-sm top-lang" onClick={onLang} lang={t('lang') === 'English' ? 'en' : 'ar'} aria-label={t('langLabel')} title={t('langLabel')}>
+          <span aria-hidden="true">◎</span><span>{t('lang')}</span>
+        </button>
+        <button type="button" className="icon-btn" onClick={onTheme} aria-label={t('toggleTheme')} title={t('toggleTheme')}>
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
         </button>
         {session && (
-          <button type="button" className="button quiet small signout-action" onClick={logout}>
-            {t('signOut')}
+          <button type="button" className="btn-ghost btn-sm signout-action" onClick={logout} aria-label={t('signOut')} title={t('signOut')}>
+            <Icon name="logout" size={15} /><span className="signout-label">{t('signOut')}</span>
           </button>
         )}
       </div>
@@ -53,7 +98,7 @@ function Pending({ profile, verified, reload, t }: { profile: Profile; verified:
           : 'removedHint';
   return (
     <main className="center-shell">
-      <section className="status-card panel">
+      <section className="status-card panel card">
         <span className="status-illustration" aria-hidden="true"><Icon name={status === 'pending' ? 'lock' : 'shield'} size={30} /></span>
         <span className="eyebrow">{t('accountSettings')}</span>
         <h1>{t(key)}</h1>
@@ -78,6 +123,14 @@ export function App() {
   const [error, setError] = useState<CopyKey | null>(null);
   const [revision, setRevision] = useState(0);
   const [install, setInstall] = useState<InstallPrompt | null>(null);
+  const [tab, setTab] = useState<WorkspaceTab>('clipboard');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [saveMode, setSaveMode] = useState<AnnotationSaveMode>(() => readAnnotationSaveMode());
+  const [pendingImport, setPendingImport] = useState<Blob | null>(null);
+  const [importError, setImportError] = useState<CopyKey | null>(null);
+  const lastImportAt = useRef(0);
+  const previousUser = useRef<string | undefined>(undefined);
   const reload = useCallback(() => setRevision(value => value + 1), []);
 
   useEffect(() => {
@@ -85,6 +138,23 @@ export function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     localStorage.setItem('shasha-lang', lang);
   }, [lang]);
+
+  useEffect(() => {
+    if (theme === 'dark') document.documentElement.dataset.theme = 'dark';
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('shasha-theme', theme); } catch { /* Storage can be blocked. */ }
+  }, [theme]);
+
+  // Paper UI layout mode: desktop (>1180), stack (701-1180), mobile (<=700).
+  useEffect(() => {
+    const update = () => {
+      const width = window.innerWidth;
+      document.documentElement.dataset.layout = width <= 700 ? 'mobile' : width <= 1180 ? 'stack' : 'desktop';
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
   useEffect(() => {
     const change = () => setOnline(navigator.onLine);
@@ -104,6 +174,50 @@ export function App() {
       window.removeEventListener('appinstalled', installed);
     };
   }, []);
+
+  // Bridge for the optional Chrome/Edge scrolling-capture extension. The
+  // extension has no Shasha credentials: it posts a PNG data URL here, the app
+  // turns it into a blob for the unsaved preview and acknowledges receipt so the
+  // extension forgets the pending capture. Only same-origin messages are read.
+  useEffect(() => {
+    const post = (type: 'shasha-ready' | 'shasha-import-ack') => {
+      window.postMessage({ source: 'shasha-app', type }, window.location.origin);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.source !== 'shasha-extension' || data.type !== 'shasha-capture-import') return;
+      if (typeof data.dataUrl !== 'string' || !data.dataUrl.startsWith('data:image/png;base64,') || data.dataUrl.length > 8_500_000) return;
+      const at = Number(data.at) || 0;
+      if (at && at === lastImportAt.current) { post('shasha-import-ack'); return; }
+      lastImportAt.current = at;
+      post('shasha-import-ack');
+      void (async () => {
+        try {
+          const response = await fetch(data.dataUrl as string);
+          const blob = await response.blob();
+          if (blob.size <= 0) throw new Error('empty');
+          setImportError(null);
+          setPendingImport(blob);
+        } catch {
+          setImportError('importInvalid');
+        }
+      })();
+    };
+    window.addEventListener('message', onMessage);
+    post('shasha-ready');
+    const retry = window.setTimeout(() => post('shasha-ready'), 1400);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(retry);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!importError) return;
+    const timer = window.setTimeout(() => setImportError(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [importError]);
 
   useEffect(() => {
     if (!supabase) {
@@ -138,7 +252,10 @@ export function App() {
 
   const userId = session?.user.id;
   useEffect(() => {
-    if (!userId || !supabase) {
+    // Drop any unsaved capture when the signed-in identity changes or signs out.
+    if (previousUser.current && previousUser.current !== userId) setPendingImport(null);
+    previousUser.current = userId;
+    if (!userId) {
       setProfile(null);
       setApproved(false);
       setChecking(false);
@@ -157,8 +274,8 @@ export function App() {
       inFlight = true;
       try {
         const [profileResult, accessResult] = await Promise.all([
-          client.from('profiles').select('id,email,status,role,created_at,updated_at').eq('id', userId).single(),
-          client.rpc('is_approved'),
+          client!.from('profiles').select('id,email,status,role,created_at,updated_at').eq('id', userId).single(),
+          client!.rpc('is_approved'),
         ]);
         if (profileResult.error || accessResult.error) throw new Error('Account check failed');
         if (alive) {
@@ -196,6 +313,11 @@ export function App() {
     };
   }, [revision, userId]);
 
+  useEffect(() => {
+    setTab('clipboard');
+    setMenuOpen(false);
+  }, [profile?.id]);
+
   async function logout() {
     if (!supabase) return;
     try {
@@ -219,6 +341,15 @@ export function App() {
     void prompt.prompt().catch(() => { /* The browser may no longer allow this prompt. */ });
   }
 
+  function changeSaveMode(mode: AnnotationSaveMode) {
+    setSaveMode(mode);
+    writeAnnotationSaveMode(mode);
+  }
+
+  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
+  const tabs = canUseWorkspace && profile ? visibleWorkspaceTabs(profile.role) : [];
+  const safeTab: WorkspaceTab = tab === 'admin' && profile?.role !== 'admin' ? 'clipboard' : tab;
+
   return (
     <div className="app">
       <a className="skip-link" href="#main-content">{t('skipToContent')}</a>
@@ -229,34 +360,53 @@ export function App() {
         logout={() => void logout()}
         install={install}
         onInstall={installApp}
+        nav={canUseWorkspace ? { tab: safeTab, onChange: (next) => { setTab(next); setMenuOpen(false); }, tabs } : null}
+        menuOpen={menuOpen}
+        onMenu={() => setMenuOpen(open => !open)}
+        theme={theme}
+        onTheme={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}
       />
-      <div id="main-content" className="app-main" tabIndex={-1}>
-        {boot ? (
-          <main className="center-shell"><LoadingBlock label={t('checking')} /></main>
-        ) : !session ? (
-          <SignIn lang={lang} t={t} online={online} />
-        ) : checking || !profile ? (
-          <main className="center-shell">
-            <section className="status-card panel">
-              {error ? (
-                <>
-                  <span className="status-illustration" aria-hidden="true"><Icon name="shield" size={30} /></span>
-                  <Notice kind="error">{t(error)}</Notice>
-                  <button type="button" className="button primary wide" onClick={reload}>{t('retry')}</button>
-                </>
-              ) : <LoadingBlock label={t('checking')} />}
-            </section>
-          </main>
-        ) : !approved || profile.status !== 'approved' ? (
-          <Pending profile={profile} verified={approved} reload={reload} t={t} />
-        ) : (
-          <Workspace key={profile.id} profile={profile} lang={lang} online={online} reload={reload} t={t} />
-        )}
-      </div>
-      <footer className="footer">
-        <span>Shasha · {new Date().getFullYear()}</span>
-        <span>{t('footer')} · {t('appStatus')}</span>
-      </footer>
+      {canUseWorkspace && profile ? (
+        <Workspace
+          key={profile.id}
+          profile={profile}
+          lang={lang}
+          online={online}
+          reload={reload}
+          t={t}
+          tab={safeTab}
+          onTabChange={setTab}
+          menuOpen={menuOpen}
+          onMenuClose={() => setMenuOpen(false)}
+          saveMode={saveMode}
+          onSaveModeChange={changeSaveMode}
+          incomingImport={pendingImport}
+          onImportHandled={() => setPendingImport(null)}
+          importError={importError}
+        />
+      ) : (
+        <div id="main-content" className="app-main" tabIndex={-1}>
+          {boot ? (
+            <main className="center-shell"><LoadingBlock label={t('checking')} /></main>
+          ) : !session ? (
+            <SignIn lang={lang} t={t} online={online} />
+          ) : checking || !profile ? (
+            <main className="center-shell">
+              <section className="status-card card">
+                {error ? (
+                  <>
+                    <span className="status-illustration" aria-hidden="true"><Icon name="shield" size={30} /></span>
+                    <Notice kind="error">{t(error)}</Notice>
+                    <button type="button" className="button primary wide" onClick={reload}>{t('retry')}</button>
+                  </>
+                ) : <LoadingBlock label={t('checking')} />}
+              </section>
+            </main>
+          ) : (
+            <Pending profile={profile} verified={approved} reload={reload} t={t} />
+          )}
+        </div>
+      )}
     </div>
   );
 }

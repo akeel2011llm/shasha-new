@@ -1,9 +1,23 @@
+import { useState } from 'react';
 import type { Profile } from '@shasha/shared';
 import { googleEnabled } from './auth';
 import type { Translator } from './i18n';
+import type { AnnotationSaveMode } from './library';
 import { Icon, StatusPill } from './ui';
 
-export function AccountScreen({ profile, t }: { profile: Profile; t: Translator }) {
+export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
+  profile: Profile;
+  t: Translator;
+  saveMode: AnnotationSaveMode;
+  onSaveModeChange: (mode: AnnotationSaveMode) => void;
+}) {
+  const [savedMode, setSavedMode] = useState<AnnotationSaveMode | null>(null);
+
+  function choose(mode: AnnotationSaveMode) {
+    onSaveModeChange(mode);
+    setSavedMode(mode);
+  }
+
   return (
     <section className="settings-view" aria-labelledby="account-title">
       <header className="view-head">
@@ -43,6 +57,48 @@ export function AccountScreen({ profile, t }: { profile: Profile; t: Translator 
             <li><Icon name="check" size={17} /><span>{t('privacyRemoving')}</span></li>
             <li><Icon name="check" size={17} /><span>{t('privacyCleanup')}</span></li>
           </ul>
+        </section>
+
+        <section className="panel save-prefs-panel">
+          <div className="panel-heading">
+            <span className="panel-icon"><Icon name="image" size={20} /></span>
+            <div>
+              <span className="eyebrow">{t('screenshots')}</span>
+              <h2>{t('savePreferences')}</h2>
+            </div>
+          </div>
+          <fieldset className="save-mode-group">
+            <legend>{t('annotationSaveMode')}</legend>
+            <label className={`save-mode-option ${saveMode === 'copy' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name="annotation-save-mode"
+                value="copy"
+                checked={saveMode === 'copy'}
+                onChange={() => choose('copy')}
+              />
+              <span>
+                <strong>{t('saveAsCopy')}</strong>
+                <small>{t('saveAsCopyHint')}</small>
+              </span>
+            </label>
+            <label className={`save-mode-option ${saveMode === 'replace' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name="annotation-save-mode"
+                value="replace"
+                checked={saveMode === 'replace'}
+                onChange={() => choose('replace')}
+              />
+              <span>
+                <strong>{t('replaceOriginal')}</strong>
+                <small>{t('replaceOriginalHint')}</small>
+              </span>
+            </label>
+          </fieldset>
+          <p className="field-hint" role="status" aria-live="polite">
+            {savedMode ? t('saveModeSaved') : t('accountHint')}
+          </p>
         </section>
       </div>
     </section>

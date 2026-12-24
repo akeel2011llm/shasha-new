@@ -5,7 +5,8 @@ import { libraryFilters, type LibraryFilter } from './library';
 
 export type IconName =
   | 'text' | 'image' | 'account' | 'shield' | 'close' | 'plus'
-  | 'copy' | 'download' | 'search' | 'lock' | 'check' | 'refresh';
+  | 'copy' | 'download' | 'search' | 'lock' | 'check' | 'refresh'
+  | 'scroll' | 'edit' | 'menu' | 'sun' | 'moon' | 'logout';
 
 const iconPaths: Record<IconName, ReactNode> = {
   text: <><path d="M5 6h14M5 11h14M5 16h9" /></>,
@@ -20,6 +21,12 @@ const iconPaths: Record<IconName, ReactNode> = {
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /></>,
   check: <><path d="m5 12.5 4.5 4.5L19 7.5" /></>,
   refresh: <><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8m0-4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" /></>,
+  scroll: <><rect x="7" y="3.5" width="10" height="17" rx="2" /><path d="M12 7v7m0 0-2.2-2.2M12 14l2.2-2.2M4 8v8M20 8v8" /></>,
+  edit: <><path d="M4 20h4.2L19.3 8.9a2.1 2.1 0 0 0-3-3L5.2 17 4 20Z" /><path d="m14.8 7.4 2.8 2.8" /></>,
+  menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10-1.4 1.4" /></>,
+  moon: <><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></>,
+  logout: <><path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10" /><path d="M14.5 8 19 12l-4.5 4M19 12H9.5" /></>,
 };
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

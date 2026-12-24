@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DAY_MS, encodedLength, filterLibraryItems, retainedUntil, sharedByMe, sharesForItem, summarizeDiff,
+  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, readAnnotationSaveMode, recipientOptions,
+  retainedUntil, sharedByMe, sharesForItem, summarizeDiff, writeAnnotationSaveMode,
 } from '../apps/web/src/library.ts';
 
 const now = Date.UTC(2026, 11, 23, 10, 0, 0);
@@ -55,4 +56,28 @@ test('polling diffs fetch content only for newly visible items', () => {
 test('text size is measured in UTF-8 bytes', () => {
   assert.equal(encodedLength('hello'), 5);
   assert.equal(encodedLength('مرحبا'), 10);
+});
+
+test('share picker offers only approved accounts without existing access and supports filtering', () => {
+  const directory = ['Zeta@example.com', 'reader@example.com', 'admin@example.com', 'reader@example.com', ' '];
+  assert.deepEqual(recipientOptions(directory, ['READER@example.com']), ['admin@example.com', 'Zeta@example.com']);
+  assert.deepEqual(recipientOptions(directory, [], 'ADM'), ['admin@example.com']);
+  assert.deepEqual(recipientOptions(directory, [], 'nobody'), []);
+  assert.deepEqual(recipientOptions([], ['a@example.com']), []);
+});
+
+test('annotation save mode defaults to copy and rejects unknown stored values', () => {
+  const data = new Map();
+  const storage = {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)};
+  assert.equal(readAnnotationSaveMode(null), 'copy');
+  assert.equal(readAnnotationSaveMode(storage), 'copy');
+  writeAnnotationSaveMode('replace', storage);
+  assert.equal(data.get(SAVE_MODE_KEY), 'replace');
+  assert.equal(readAnnotationSaveMode(storage), 'replace');
+  writeAnnotationSaveMode('copy', storage);
+  assert.equal(readAnnotationSaveMode(storage), 'copy');
+  data.set(SAVE_MODE_KEY, 'something-else');
+  assert.equal(readAnnotationSaveMode(storage), 'copy');
+  assert.equal(readAnnotationSaveMode({getItem() { throw new Error('blocked'); }}), 'copy');
+  assert.doesNotThrow(() => writeAnnotationSaveMode('copy', {setItem() { throw new Error('blocked'); }}));
 });

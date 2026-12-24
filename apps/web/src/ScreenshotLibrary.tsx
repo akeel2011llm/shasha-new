@@ -5,28 +5,43 @@ import { captureStill } from './capture';
 import type { CopyKey, Translator } from './i18n';
 import {
   filterLibraryItems, formatDate, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, sharedByMe,
-  type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
+  type AnnotationSaveMode, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
 } from './library';
-import { RetentionControl, SharePanel, type SharesStatus } from './ItemPanels';
+import { RetentionControl, SharePanel, useRecipientDirectory, type SharesStatus } from './ItemPanels';
+import { AnnotationEditor, type AnnotationResult } from './AnnotationEditor';
+import { AssistedCapture } from './AssistedCapture';
 import { ConfirmDialog, Dialog, EmptyState, FilterChips, Icon, LoadingBlock, Notice } from './ui';
 
 const screenshotsReady = import.meta.env.VITE_SCREENSHOT_READY === 'true';
 
-export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId: string; t: Translator }) {
+export function ScreenshotLibrary({ lang, userId, t, saveMode, incomingImport, onImportHandled }: {
+  lang: Language;
+  userId: string;
+  t: Translator;
+  saveMode: AnnotationSaveMode;
+  incomingImport: Blob | null;
+  onImportHandled: () => void;
+}) {
   const [items, setItems] = useState<ScreenshotPreview[]>([]);
   const [shares, setShares] = useState<ShareRow[]>([]);
   const [sharesStatus, setSharesStatus] = useState<SharesStatus>('loading');
+  const recipients = useRecipientDirectory();
   const [loading, setLoading] = useState(screenshotsReady);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<CopyKey | null>(null);
   const [notice, setNotice] = useState<CopyKey | null>(null);
   const [filter, setFilter] = useState<LibraryFilter>('all');
-  const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | 'open' | 'replace' | null>(null);
   const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [annotating, setAnnotating] = useState<{ source: Blob; item?: ScreenshotPreview } | null>(null);
+  const [replacePending, setReplacePending] = useState<{ item: ScreenshotPreview; blob: Blob } | null>(null);
+  const [assistedOpen, setAssistedOpen] = useState(false);
 
   const itemsRef = useRef<Map<string, ScreenshotPreview>>(new Map());
+  const refreshIds = useRef<Set<string>>(new Set());
+  const handledImport = useRef<Blob | null>(null);
   const pendingId = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -65,6 +80,7 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
       setLoading(true);
       setRefreshing(true);
     }
+    let consumedForced: Set<string> | null = null;
     try {
       const rows = await supabase
         .from('screenshot_items')
@@ -75,9 +91,14 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
       if (!mounted.current) return;
       const incoming = rows.data as ScreenshotItem[];
       const cached = itemsRef.current;
+      // Rows replaced in place keep the same object path, so they are marked
+      // for a forced re-download while the new metadata is being loaded.
+      const forced = refreshIds.current;
+      refreshIds.current = new Set();
+      consumedForced = forced;
       const needed = incoming.filter(row => {
         const previous = cached.get(row.id);
-        return !previous || previous.object_path !== row.object_path;
+        return forced.has(row.id) || !previous || previous.object_path !== row.object_path;
       });
       const created: string[] = [];
       const outcomes = await Promise.allSettled(needed.map(async row => {
@@ -98,7 +119,7 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
       const next: ScreenshotPreview[] = [];
       for (const row of incoming) {
         const previous = cached.get(row.id);
-        if (previous && previous.object_path === row.object_path) {
+        if (previous && previous.object_path === row.object_path && !forced.has(row.id)) {
           next.push({ ...row, url: previous.url });
         } else {
           const url = downloaded.get(row.id);
@@ -117,6 +138,8 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
       setError(outcomes.some(outcome => outcome.status === 'rejected') ? 'loadError' : null);
       await refreshShares();
     } catch {
+      // Retry forced replacements on the next refresh if the load failed.
+      if (consumedForced) for (const id of consumedForced) refreshIds.current.add(id);
       if (mounted.current) setError('loadError');
     } finally {
       inFlight.current = false;
@@ -165,6 +188,28 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
     if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
 
+  // A scrolling capture handed over by the desktop extension becomes an
+  // unsaved preview; nothing is uploaded until the owner presses Save.
+  useEffect(() => {
+    if (!incomingImport || handledImport.current === incomingImport) return;
+    if (screenshotsReady && busy) return;
+    handledImport.current = incomingImport;
+    if (!screenshotsReady) {
+      onImportHandled();
+      return;
+    }
+    if (incomingImport.size > SCREENSHOT_MAX_BYTES) {
+      setError('importTooLarge');
+      onImportHandled();
+      return;
+    }
+    pendingId.current = crypto.randomUUID();
+    setPreview({ blob: incomingImport, url: URL.createObjectURL(incomingImport) });
+    setError(null);
+    setNotice('importReady');
+    onImportHandled();
+  }, [incomingImport, busy, onImportHandled]);
+
   const outgoing = useMemo(() => sharedByMe(shares), [shares]);
   const counts = useMemo<Record<LibraryFilter, number>>(() => {
     const owned = items.filter(item => item.owner_id === userId);
@@ -184,6 +229,79 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
   function showPreview(blob: Blob) {
     pendingId.current = crypto.randomUUID();
     setPreview({ blob, url: URL.createObjectURL(blob) });
+  }
+
+  function openPreviewEditor() {
+    if (!preview || busy) return;
+    setError(null);
+    setNotice(null);
+    setAnnotating({ source: preview.blob });
+  }
+
+  async function openExistingEditor(item: ScreenshotPreview) {
+    if (item.owner_id !== userId || busy) return;
+    setBusy('open');
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(item.url);
+      if (!response.ok) throw new Error('download');
+      const blob = await response.blob();
+      setAnnotating({ source: blob, item });
+      setSelectedId(null);
+    } catch {
+      setError('loadError');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function handleAnnotationApplied(result: AnnotationResult) {
+    const target = annotating?.item;
+    setAnnotating(null);
+    if (target && saveMode === 'replace') {
+      setReplacePending({ item: target, blob: result.blob });
+      return;
+    }
+    showPreview(result.blob);
+    setSelectedId(null);
+    setError(null);
+    setNotice('annotatedReady');
+  }
+
+  async function replaceScreenshot() {
+    if (!screenshotsReady || !supabase || !replacePending || busy) return;
+    setBusy('replace');
+    setError(null);
+    setNotice(null);
+    const { item, blob } = replacePending;
+    try {
+      const result = await supabase.functions.invoke('screenshot-upload', {
+        body: blob,
+        headers: { 'x-item-id': item.id, 'x-replace': 'true', 'Content-Type': 'application/octet-stream' },
+      });
+      if (result.error || result.data?.id !== item.id || result.data?.replaced !== true) throw new Error('Replace failed');
+      refreshIds.current.add(item.id);
+      setReplacePending(null);
+      setSelectedId(null);
+      setNotice('shotReplaced');
+      await loadRef.current(true);
+    } catch {
+      setError('replaceError');
+      setReplacePending(null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function handleStitched(blob: Blob) {
+    setAssistedOpen(false);
+    setError(null);
+    if (blob.size > SCREENSHOT_MAX_BYTES) {
+      setError('imageTooLarge');
+      return;
+    }
+    showPreview(blob);
   }
 
   async function capture() {
@@ -320,6 +438,12 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
                 <Icon name="image" size={18} />{busy === 'capture' ? '…' : t('capture')}
               </button>
             )}
+            {canCapture && (
+              <button type="button" className="button secondary" onClick={() => setAssistedOpen(true)} disabled={busy !== null}>
+                <Icon name="scroll" size={18} />{t('assistedCapture')}
+                <span className="tag experimental-tag">{t('experimental')}</span>
+              </button>
+            )}
             <button
               type="button"
               className={!canCapture ? 'button primary' : 'button secondary'}
@@ -353,16 +477,20 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
       ) : (
         <>
           <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
+          <p className="upload-hint extension-hint">{t('extensionHint')}</p>
 
           {preview && (
             <section className="preview-panel panel" aria-labelledby="preview-title">
               <div className="preview-copy">
                 <span className="eyebrow">{t('previewTitle')}</span>
                 <h2 id="preview-title">{t('screenshotsTitle')}</h2>
-                <p className="field-hint">{Math.ceil(preview.blob.size / 1024)} KB · PNG</p>
+                <p className="field-hint">{Math.ceil(preview.blob.size / 1024)} KB · PNG · {t('previewSaveModeNote')}</p>
               </div>
               <img src={preview.url} alt={t('previewAlt')} />
               <div className="preview-actions">
+                <button type="button" className="button secondary" onClick={openPreviewEditor} disabled={busy !== null}>
+                  <Icon name="edit" size={16} />{t('annotatePreview')}
+                </button>
                 <button type="button" className="button ghost" onClick={discardPreview} disabled={busy === 'upload'}>{t('discard')}</button>
                 <button type="button" className="button primary" onClick={() => void saveScreenshot()} disabled={busy !== null}>
                   {busy === 'upload' ? '…' : t('saveScreenshot')}
@@ -452,9 +580,23 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
                 </a>
               </section>
 
+              {selected.owner_id === userId && (
+                <section className="detail-section">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => void openExistingEditor(selected)}
+                    disabled={busy !== null}
+                  >
+                    <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('annotate')}
+                  </button>
+                  <p className="field-hint">{t(saveMode === 'replace' ? 'replaceOriginalHint' : 'saveAsCopyHint')}</p>
+                </section>
+              )}
+
               {selected.owner_id === userId ? (
                 <>
-                  <SharePanel key={selected.id} kind="screenshot" itemId={selected.id} shares={shares} status={sharesStatus} onChanged={refreshShares} t={t} />
+                  <SharePanel key={selected.id} kind="screenshot" itemId={selected.id} shares={shares} status={sharesStatus} recipients={recipients} onRefreshRecipients={recipients.refresh} onChanged={refreshShares} t={t} />
                   <RetentionControl key={`retention-${selected.id}`} kind="screenshot" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
                   <section className="detail-section danger-zone">
                     <button type="button" className="button danger" onClick={() => requestDelete(selected)}>
@@ -480,6 +622,35 @@ export function ScreenshotLibrary({ lang, userId, t }: { lang: Language; userId:
         tone="danger"
         onCancel={() => setDeleteId(null)}
         onConfirm={() => void deleteScreenshot()}
+      />
+
+      <ConfirmDialog
+        open={!!replacePending}
+        title={t('replaceConfirmTitle')}
+        message={t('replaceConfirmHint')}
+        confirmLabel={busy === 'replace' ? '…' : t('replaceOriginal')}
+        cancelLabel={t('cancel')}
+        busy={busy === 'replace'}
+        tone="danger"
+        onCancel={() => { if (busy !== 'replace') setReplacePending(null); }}
+        onConfirm={() => void replaceScreenshot()}
+      />
+
+      <AnnotationEditor
+        open={!!annotating}
+        source={annotating?.source ?? null}
+        applyLabel={annotating?.item && saveMode === 'replace' ? 'replaceOriginal' : 'applyAnnotations'}
+        applyHint={!annotating?.item ? 'previewSaveModeNote' : saveMode === 'replace' ? 'applyReplaceHint' : 'applyCopyHint'}
+        onCancel={() => setAnnotating(null)}
+        onApply={handleAnnotationApplied}
+        t={t}
+      />
+
+      <AssistedCapture
+        open={assistedOpen}
+        onClose={() => setAssistedOpen(false)}
+        onStitched={handleStitched}
+        t={t}
       />
     </section>
   );

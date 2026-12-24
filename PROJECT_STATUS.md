@@ -1,8 +1,39 @@
 # Shasha | Project status
 
-Updated 23 December 2026.
+Updated 24 December 2026.
 
-## Phase 2 workspace polish (local work, branch `phase2/workspace-polish`, not yet committed or deployed)
+## Phase 2 additions: paper workspace, annotation, scrolling capture, share picker (local work, branch `phase2/workspace-polish`, not yet committed or pushed)
+
+Decisions approved for this pass:
+
+- Use the supplied Paper UI kit as the layout language: warm paper surfaces, self-hosted JetBrains Mono / IBM Plex Sans Arabic, ink-bordered "pop" controls and a sidebar / sheet / guide-rail shell (stacked at 701–1180 px, mobile drawer at ≤700 px) with the Shasha navy/blue accent, bilingual EN/AR copy, RTL logical properties, light/dark paper themes and reduced-motion support.
+- Screenshot annotation: arrows, rectangles, ellipses, pen, highlighter, text labels, numbered markers and permanent pixelation redaction; the flattened PNG goes through the existing validated upload path.
+- Annotation save destination is a device-local Account setting: save as a copy (default) or replace the original with an explicit confirmation. The replace path keeps item identity, shares and storage path, then forces a preview re-download.
+- Share picker: no manual email typing. A dropdown lists verified approved accounts (excluding the caller and accounts that already have access) with a search filter; verified approved users may see other approved users' emails. Sharing mutations still call the existing server-validated RPCs.
+- Scrolling capture: a Chrome/Edge MV3 extension for long portrait and wide landscape pages (primary, desktop) plus an experimental in-app assisted capture (`getDisplayMedia`, manual scrolling, on-device stitching). Captures arrive as an unsaved preview; nothing is saved until the user saves it.
+
+Backend and extension additions (not yet applied/deployed/loaded in Shasha-Dev):
+
+- `supabase/migrations/20261224090000_phase2_share_recipients.sql`: owner-checked `public.list_share_recipients()` returning verified approved accounts excluding the caller. Pending owner application.
+- `supabase/migrations/20261224090100_phase2_screenshot_replace.sql`: `prepare_screenshot_replace` / `finalize_screenshot_replace`. Pending owner application.
+- `supabase/functions/screenshot-upload/index.ts`: handles `x-replace: true` (service-role overwrite in place after ownership/active/quota/Storage-size checks; metadata finalized only after the stored size matches) and allows the header in CORS. Pending redeploy.
+- `apps/extension/`: MV3 manifest, popup, background worker, offscreen stitcher and import bridge. Loads unpacked manually; no Shasha tokens are stored in it, and host access is limited to Shasha origins. Details in [apps/extension/README.md](apps/extension/README.md).
+
+Locally verified on 24 December 2026:
+
+- `npm run typecheck` passes; `npm test` passes 36 tests; `npm run build` succeeds (only the existing Vite >500 kB chunk-size warning). New tests cover share-recipient RPC semantics and denial, replace RPC ownership/active/size/finalization rules, annotation drawing/serialization helpers, scroll-overlap/stitching/layout helpers, library helper changes and extension capture planning/URL rules; i18n EN/AR parity remains green.
+- A temporary headless-browser harness outside the repository (stubbed network responses, not shipped) passed 209 checks with zero console errors and zero unhandled requests. It exercised: text filter counts, search and empty state, metadata-only refresh and new-item body fetch; composer focus/save; delete cancel/confirm; drawer focus, scroll lock, Escape and focus restore; share list status; picker exclusion of caller/hidden existing/pending-suspended-rejected accounts, filtering, empty state, revoke and share; retention changes; PNG upload through the file input, preview; annotation editor driven with real mouse events (arrow, undo/redo, rectangle, ellipse, pen, highlighter, numbered markers, text-label validation including Arabic text, redact), Apply, save, delete; existing-screenshot annotation in copy mode (original untouched); Account save-mode switch persisted to localStorage; replace mode labels and confirmation cancel/confirm, mock in-place replace preserving shares and forcing one re-download; extension `postMessage` import bridge (malformed payload error plus acknowledgement, valid capture opening the Screenshots preview, duplicate replay acknowledged but ignored, save, delete); experimental assisted capture with a canvas-stream stub (zero-frame state, screen-share start, overlap detection and error on non-overlapping frame, three-frame stitch to a 320×1000 preview, share tracks stopped after stitch, landscape mode, Escape close); theme toggle and persistence; admin server-side paging/search/filter/approve; responsive EN and AR at 1180/1024/768/390/320 px with no horizontal overflow, no clipped top-bar controls and no controls below 24 px, RTL drawer opening from the inline-start edge; annotation and assisted-capture dialogs fitting at 390 px in Arabic.
+- Sign-in screen rechecked in English (1440/768/390) and Arabic (390): single column on stack/mobile, no horizontal overflow.
+
+Not yet verified / pending:
+
+- `20261224090000_phase2_share_recipients.sql` and `20261224090100_phase2_screenshot_replace.sql` have **not** been applied to Shasha-Dev, and `screenshot-upload` has **not** been redeployed. Until then the live app shows the picker and replace flows as unavailable/error, and replace uploads would fail at the gateway's CORS header check.
+- The Chrome/Edge extension has not been loaded in a real browser and no live page capture has been attempted; automated tests cover only the pure planning/URL rules.
+- Assisted capture was exercised only with a stubbed `getDisplayMedia` stream in headless Edge; real screen/tab sharing, scrolling and stitching on desktop Chrome/Edge are unverified. Experimental feature; mobile browsers do not support `getDisplayMedia`.
+- No live Shasha-Dev requests were made for this pass. Owner-assisted checks still required after applying migrations and redeploying: picker listing/exclusion/share/revoke, copy-mode annotate and save, replace-mode annotate with confirmation plus re-download on another device, extension long and wide capture from a normal page into Shasha, assisted capture from a real shared tab/window, bidi/Arabic text labels in annotations, and 320 px mobile dialog checks on a real phone.
+- Release readiness is not claimed.
+
+## Phase 2 workspace polish — first pass (commit `812f9b1`, owner-confirmed in Shasha-Dev)
 
 Decisions approved for this pass:
 
@@ -20,12 +51,11 @@ Locally verified on 23 December 2026:
 - Workspace views (Text, Screenshots, Account, Access, details drawer, delete confirmation, preview panel) exercised in a temporary headless-browser harness outside the repository with stubbed network responses: 138 checks passed across EN/AR at desktop, tablet and phone widths, with no console errors. Checks covered: filters and counts, search and empty state, metadata-only polling and new-item body fetch, cached screenshot previews, composer focus handling, add/revoke/invalid-email/rejected share, retention changes, delete cancel/confirm, Escape/focus restore/scroll lock, PNG upload and delete, server-side admin paging/search/filter/approve, language toggle, no overflow and all navigation tabs visible. The harness found and we fixed an admin search-debounce bug that reset the page to the first page, and a mobile navigation clipping issue.
 - The temporary harness is QA tooling only; it is not part of the app, which contains no mock data or simulated sign-in.
 
-Not yet verified / pending:
+Follow-up:
 
-- `20261223090000_phase2_share_lists.sql` has **not** been applied to Shasha-Dev. Until the owner applies it, the app shows the share list as unavailable while item details, sharing mutations, retention and deletion still work.
-- No live Shasha-Dev requests were made for this pass. Live tests still required: apply migration; owner-assisted checks with both approved accounts and clearly labelled disposable items for text and screenshot share/list/revoke, suspended recipient and owner denial, timed expiry and cleanup, real PNG/JPEG upload on desktop and Android, PWA install/relaunch and cross-network use.
+- `20261223090000_phase2_share_lists.sql` was applied to Shasha-Dev by the owner and the owner confirmed the live Phase 2 checks for this pass. The commit was pushed to the remote `main` and `phase2/workspace-polish` branches.
 - Screenshot upload remains gated by the ignored local `VITE_SCREENSHOT_READY` flag; the committed example stays `false`.
-- No commits, push or deployment yet. Release readiness is still not claimed (see earlier checkpoints below).
+- Release readiness is still not claimed (see earlier checkpoints below).
 
 ## Phase 1 complete
 

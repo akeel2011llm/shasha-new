@@ -1,29 +1,84 @@
-import { useState, type FormEvent } from 'react';
-import { normalizeEmail, validEmail, type Language } from '@shasha/shared';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Language } from '@shasha/shared';
 import type { CopyKey, Translator } from './i18n';
-import { formatDate, retainedUntil, sharesForItem, type RetentionChoice, type ShareRow } from './library';
+import { formatDate, recipientOptions, retainedUntil, sharesForItem, type RetentionChoice, type ShareRow } from './library';
 import { supabase } from './auth';
 import { Icon, LoadingBlock, Notice } from './ui';
 
 export type SharesStatus = 'loading' | 'ready' | 'unavailable' | 'error';
+export type RecipientDirectory = {
+  emails: string[];
+  status: SharesStatus;
+  refresh: () => Promise<void>;
+};
+
+const MAX_SHARE_RECIPIENTS = 25;
+
+// Loads the server-filtered directory of approved, email-verified accounts
+// (excluding the caller). Failures never block viewing existing shares.
+export function useRecipientDirectory(): RecipientDirectory {
+  const [emails, setEmails] = useState<string[]>([]);
+  const [status, setStatus] = useState<SharesStatus>('loading');
+  const mounted = useRef(true);
+  const request = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (!supabase) return;
+    const current = ++request.current;
+    try {
+      const result = await supabase.rpc('list_share_recipients');
+      if (!mounted.current || current !== request.current) return;
+      if (result.error) {
+        const unavailable = result.error.code === 'PGRST202' || /list_share_recipients/.test(result.error.message);
+        setStatus(unavailable ? 'unavailable' : 'error');
+        return;
+      }
+      const rows = (result.data ?? []) as { email?: unknown }[];
+      setEmails(rows.map(row => typeof row.email === 'string' ? row.email : '').filter(Boolean));
+      setStatus('ready');
+    } catch {
+      if (mounted.current && current === request.current) setStatus('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    return () => { mounted.current = false; };
+  }, [refresh]);
+
+  return { emails, status, refresh };
+}
 
 function statusKey(status: ShareRow['recipient_status']): CopyKey {
   return status === 'suspended' ? 'pausedRecipient' : status;
 }
 
-export function SharePanel({ kind, itemId, shares, status, onChanged, t }: {
+export function SharePanel({ kind, itemId, shares, status, recipients, onRefreshRecipients, onChanged, t }: {
   kind: 'clipboard' | 'screenshot';
   itemId: string;
   shares: ShareRow[];
   status: SharesStatus;
+  recipients: RecipientDirectory;
+  onRefreshRecipients: () => Promise<void>;
   onChanged: () => Promise<void>;
   t: Translator;
 }) {
-  const [email, setEmail] = useState('');
+  const [selected, setSelected] = useState('');
+  const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const itemShares = sharesForItem(shares, itemId);
   const paused = itemShares.some(share => share.recipient_status === 'suspended');
+  const sharedEmails = itemShares.map(share => share.recipient_email);
+  const available = recipientOptions(recipients.emails, sharedEmails);
+  const visible = recipientOptions(recipients.emails, sharedEmails, filter);
+  const atLimit = itemShares.length >= MAX_SHARE_RECIPIENTS;
+
+  useEffect(() => {
+    if (selected && !available.includes(selected)) setSelected('');
+    // Re-run only when the available list or selection changes.
+  }, [available, selected]);
 
   async function updateShare(recipient: string, enable: boolean) {
     if (!supabase || busy) return;
@@ -35,8 +90,11 @@ export function SharePanel({ kind, itemId, shares, status, onChanged, t }: {
       const result = await supabase.rpc(rpc, { target: itemId, recipient_email: recipient, enable_share: enable });
       if (result.error || result.data !== true) throw result.error ?? new Error('Share request was not accepted');
       await onChanged();
+      if (enable) {
+        setSelected('');
+        setFilter('');
+      }
       setMessage({ kind: 'success', text: t(enable ? 'shareSuccess' : 'revokeSuccess', { email: recipient }) });
-      if (enable) setEmail('');
     } catch {
       setMessage({ kind: 'error', text: t(enable ? 'shareError' : 'revokeError') });
     } finally {
@@ -46,13 +104,11 @@ export function SharePanel({ kind, itemId, shares, status, onChanged, t }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const recipient = normalizeEmail(email);
-    if (!validEmail(recipient)) {
-      setMessage({ kind: 'error', text: t('invalidRecipient') });
-      return;
-    }
-    void updateShare(recipient, true);
+    if (!selected || !available.includes(selected) || atLimit) return;
+    void updateShare(selected, true);
   }
+
+  const listId = `recipient-options-${kind}-${itemId}`;
 
   return (
     <section className="detail-section" aria-labelledby={`sharing-${kind}-${itemId}`}>
@@ -99,27 +155,63 @@ export function SharePanel({ kind, itemId, shares, status, onChanged, t }: {
       {paused && <p className="field-hint">{t('pausedRecipientHint')}</p>}
       {status === 'error' && itemShares.length > 0 && <p className="field-hint">{t('sharesLoadError')}</p>}
 
-      <form className="share-form" onSubmit={submit} noValidate>
-        <label htmlFor={`recipient-${kind}-${itemId}`}>{t('shareWith')}</label>
-        <div className="inline-field">
-          <input
-            id={`recipient-${kind}-${itemId}`}
-            type="email"
-            dir="ltr"
-            inputMode="email"
-            autoComplete="off"
-            maxLength={254}
-            placeholder="name@example.com"
-            value={email}
-            onChange={event => setEmail(event.target.value)}
-            disabled={busy !== null}
-          />
-          <button type="submit" className="button primary" disabled={busy !== null || !email.trim()}>
-            {busy === 'add' ? '…' : t('share')}
-          </button>
-        </div>
-        <p className="field-hint">{t('shareLimitHint')}</p>
-      </form>
+      <div className="share-picker">
+        {recipients.status === 'loading'
+          ? <LoadingBlock label={t('recipientsLoading')} />
+          : recipients.status !== 'ready'
+            ? (
+              <div className="share-directory-state">
+                <Notice kind={recipients.status === 'error' ? 'error' : 'info'}>
+                  {t(recipients.status === 'error' ? 'recipientsError' : 'recipientsUnavailable')}
+                </Notice>
+                {recipients.status === 'error' && (
+                  <button type="button" className="button secondary small" onClick={() => void onRefreshRecipients()}>
+                    {t('retry')}
+                  </button>
+                )}
+              </div>
+            )
+            : atLimit
+              ? <Notice>{t('shareLimitReached')}</Notice>
+              : recipients.emails.length === 0
+                ? <Notice>{t('noRecipientsAvailable')}</Notice>
+                : available.length === 0
+                  ? <Notice>{t('allRecipientsAdded')}</Notice>
+                  : (
+                    <form className="share-form" onSubmit={submit} noValidate>
+                      <label htmlFor={`recipient-filter-${kind}-${itemId}`}>{t('sharePickerFilter')}</label>
+                      <input
+                        id={`recipient-filter-${kind}-${itemId}`}
+                        type="search"
+                        autoComplete="off"
+                        maxLength={100}
+                        placeholder={t('search')}
+                        value={filter}
+                        onChange={event => setFilter(event.target.value)}
+                        disabled={busy !== null}
+                      />
+                      <label htmlFor={`recipient-${kind}-${itemId}`}>{t('sharePickerLabel')}</label>
+                      <div className="inline-field">
+                        <select
+                          id={`recipient-${kind}-${itemId}`}
+                          value={selected}
+                          onChange={event => setSelected(event.target.value)}
+                          disabled={busy !== null || !visible.length}
+                          aria-describedby={listId}
+                        >
+                          <option value="">{t('sharePickerPlaceholder')}</option>
+                          {visible.map(email => <option key={email} value={email}>{email}</option>)}
+                        </select>
+                        <button type="submit" className="button primary" disabled={busy !== null || !selected}>
+                          {busy === 'add' ? '…' : t('share')}
+                        </button>
+                      </div>
+                      {filter.trim() && !visible.length && <p className="field-hint">{t('noMatchingRecipients')}</p>}
+                      <p id={listId} className="field-hint">{t('sharePickerHint')}</p>
+                      <p className="field-hint">{t('shareLimitHint')}</p>
+                    </form>
+                  )}
+      </div>
 
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
     </section>
