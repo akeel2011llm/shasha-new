@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm ci --include=dev",
+  "installCommand": "npm install --include=dev --workspaces --include-workspace-root",
   "buildCommand": "npx --no-install -w @shasha/web tsc --noEmit && npx --no-install -w @shasha/web vite build --configLoader runner",
   "outputDirectory": "apps/web/dist",
   "framework": "vite",
