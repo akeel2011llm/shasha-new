@@ -3,8 +3,8 @@
 // changes their meaning. Rendering is flattened to PNG for saving; redaction
 // is applied directly to the source pixels before annotations are drawn.
 
-export type AnnotateTool = 'arrow' | 'rect' | 'ellipse' | 'pen' | 'highlight' | 'text' | 'step' | 'redact';
-export type SizeChoice = 1 | 2 | 3;
+export type AnnotateTool = 'select' | 'arrow' | 'rect' | 'ellipse' | 'pen' | 'highlight' | 'text' | 'step' | 'redact';
+export type SizeChoice = number;
 export type Point = { x: number; y: number };
 
 export type Annotation =
@@ -30,7 +30,7 @@ export const annotationColors = [
   { key: 'white', value: '#ffffff' },
 ] as const;
 
-export const annotateTools: AnnotateTool[] = ['arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step', 'redact'];
+export const annotateTools: AnnotateTool[] = ['select', 'arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step', 'redact'];
 export const HISTORY_LIMIT = 50;
 
 export function emptyAnnotationState(): AnnotationState {
@@ -85,22 +85,31 @@ export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-const sizeFactor = (size: SizeChoice, small: number, medium: number, large: number) =>
-  size === 1 ? small : size === 3 ? large : medium;
+export const MIN_ANNOTATION_SIZE = 1;
+export const MAX_ANNOTATION_SIZE = 24;
+export const DEFAULT_ANNOTATION_SIZE = 4;
+
+export function clampAnnotationSize(size: number): number {
+  if (!Number.isFinite(size)) return DEFAULT_ANNOTATION_SIZE;
+  return Math.min(MAX_ANNOTATION_SIZE, Math.max(MIN_ANNOTATION_SIZE, Math.round(size)));
+}
+
+// `size` is a point value chosen by the user (1-24). The image's shorter
+// dimension scales it so marks remain proportional on small and large shots.
+function pointScale(width: number, height: number): number {
+  return Math.max(0.45, Math.min(width, height) / 900);
+}
 
 export function strokeWidth(size: SizeChoice, width: number, height: number): number {
-  const base = Math.max(2, Math.min(width, height) * 0.004);
-  return Math.max(2, Math.round(base * sizeFactor(size, 0.7, 1, 1.5)));
+  return Math.max(1, Math.round(clampAnnotationSize(size) * pointScale(width, height)));
 }
 
 export function textFontSize(size: SizeChoice, width: number, height: number): number {
-  const base = Math.max(16, Math.min(width, height) * 0.03);
-  return Math.round(base * sizeFactor(size, 0.8, 1, 1.35));
+  return Math.max(10, Math.round(clampAnnotationSize(size) * 4.2 * pointScale(width, height)));
 }
 
 export function stepRadius(size: SizeChoice, width: number, height: number): number {
-  const base = Math.max(14, Math.min(width, height) * 0.022);
-  return Math.round(base * sizeFactor(size, 0.8, 1, 1.25));
+  return Math.max(10, Math.round(clampAnnotationSize(size) * 2.6 * pointScale(width, height)));
 }
 
 export function redactionBlockSize(width: number, height: number): number {
@@ -184,6 +193,123 @@ function drawText(ctx: CanvasRenderingContext2D, item: Extract<Annotation, { typ
   ctx.strokeText(item.text, item.x, item.y);
   ctx.fillStyle = item.color;
   ctx.fillText(item.text, item.x, item.y);
+  ctx.restore();
+}
+
+export type Box = { x: number; y: number; w: number; h: number };
+
+export function annotationBox(item: Annotation, width: number, height: number): Box {
+  const pad = Math.max(6, Math.min(width, height) * 0.008);
+  if (item.type === 'arrow') return rectFromPoints(item.from, item.to);
+  if (item.type === 'rect' || item.type === 'ellipse' || item.type === 'redact') return { x: item.x, y: item.y, w: item.w, h: item.h };
+  if (item.type === 'pen' || item.type === 'highlight') {
+    const xs = item.points.map(p => p.x); const ys = item.points.map(p => p.y);
+    const minX = Math.min(...xs); const minY = Math.min(...ys);
+    return { x: minX - pad, y: minY - pad, w: Math.max(8, Math.max(...xs) - minX + pad * 2), h: Math.max(8, Math.max(...ys) - minY + pad * 2) };
+  }
+  if (item.type === 'step') {
+    const r = stepRadius(item.size, width, height) + pad;
+    return { x: item.x - r, y: item.y - r, w: r * 2, h: r * 2 };
+  }
+  // text
+  if (item.type === 'text') {
+    const font = textFontSize(item.size, width, height);
+    const approxW = Math.max(font, item.text.length * font * 0.62) + pad * 2;
+    const approxH = font * 1.3 + pad * 2;
+    return { x: item.x - approxW / 2, y: item.y - approxH / 2, w: approxW, h: approxH };
+  }
+  return { x: 0, y: 0, w: 0, h: 0 };
+}
+
+function pointInBox(point: Point, box: Box, margin = 0): boolean {
+  return point.x >= box.x - margin && point.x <= box.x + box.w + margin && point.y >= box.y - margin && point.y <= box.y + box.h + margin;
+}
+
+function nearLine(point: Point, a: Point, b: Point, threshold: number): boolean {
+  const len = distance(a, b);
+  if (len < 0.001) return distance(point, a) <= threshold;
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / (len * len)));
+  const proj = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+  return distance(point, proj) <= threshold;
+}
+
+export function hitTestAnnotation(item: Annotation, point: Point, width: number, height: number): boolean {
+  const margin = Math.max(8, Math.min(width, height) * 0.01);
+  if (item.type === 'arrow') return nearLine(point, item.from, item.to, margin);
+  if (item.type === 'rect' || item.type === 'ellipse' || item.type === 'redact') return pointInBox(point, { x: item.x, y: item.y, w: item.w, h: item.h }, margin);
+  if (item.type === 'pen' || item.type === 'highlight') {
+    for (let i = 1; i < item.points.length; i += 1) if (nearLine(point, item.points[i - 1], item.points[i], margin)) return true;
+    return item.points.some(p => distance(p, point) <= margin);
+  }
+  if (item.type === 'step') return distance(point, { x: item.x, y: item.y }) <= stepRadius(item.size, width, height) + margin;
+  return pointInBox(point, annotationBox(item, width, height), margin);
+}
+
+export function moveAnnotation(item: Annotation, dx: number, dy: number): Annotation {
+  const m = (p: Point) => ({ x: p.x + dx, y: p.y + dy });
+  if (item.type === 'arrow') return { ...item, from: m(item.from), to: m(item.to) };
+  if (item.type === 'rect' || item.type === 'ellipse' || item.type === 'redact') return { ...item, x: item.x + dx, y: item.y + dy };
+  if (item.type === 'pen' || item.type === 'highlight') return { ...item, points: item.points.map(m) };
+  if (item.type === 'text' || item.type === 'step') return { ...item, x: item.x + dx, y: item.y + dy };
+  return item;
+}
+
+export type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se' | 'start' | 'end';
+
+export function resizeAnnotation(item: Annotation, handle: ResizeHandle, point: Point): Annotation {
+  if (item.type === 'arrow') {
+    if (handle === 'start') return { ...item, from: point };
+    if (handle === 'end') return { ...item, to: point };
+  }
+  if (item.type === 'rect' || item.type === 'ellipse' || item.type === 'redact') {
+    const x1 = item.x; const y1 = item.y; const x2 = item.x + item.w; const y2 = item.y + item.h;
+    let nx1 = x1, ny1 = y1, nx2 = x2, ny2 = y2;
+    if (handle === 'nw' || handle === 'sw') nx1 = point.x;
+    if (handle === 'ne' || handle === 'se') nx2 = point.x;
+    if (handle === 'nw' || handle === 'ne') ny1 = point.y;
+    if (handle === 'sw' || handle === 'se') ny2 = point.y;
+    const box = rectFromPoints({ x: nx1, y: ny1 }, { x: nx2, y: ny2 });
+    return { ...item, ...box };
+  }
+  return item;
+}
+
+export function hitTestHandle(item: Annotation, point: Point, width: number, height: number): ResizeHandle | null {
+  const r = Math.max(8, Math.min(width, height) * 0.012);
+  const hit = (p: Point) => distance(point, p) <= r;
+  if (item.type === 'arrow') {
+    if (hit(item.from)) return 'start';
+    if (hit(item.to)) return 'end';
+    return null;
+  }
+  if (item.type === 'rect' || item.type === 'ellipse' || item.type === 'redact') {
+    const box = { x: item.x, y: item.y, w: item.w, h: item.h };
+    const corners: Array<[ResizeHandle, Point]> = [['nw', { x: box.x, y: box.y }], ['ne', { x: box.x + box.w, y: box.y }], ['sw', { x: box.x, y: box.y + box.h }], ['se', { x: box.x + box.w, y: box.y + box.h }]];
+    for (const [name, p] of corners) if (hit(p)) return name;
+  }
+  return null;
+}
+
+export function drawSelection(ctx: CanvasRenderingContext2D, item: Annotation, width: number, height: number) {
+  const box = item.type === 'arrow' ? null : annotationBox(item, width, height);
+  ctx.save();
+  ctx.strokeStyle = '#2563eb';
+  ctx.fillStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1.5, Math.min(width, height) * 0.002);
+  ctx.setLineDash([6, 4]);
+  if (item.type === 'arrow') {
+    ctx.beginPath(); ctx.moveTo(item.from.x, item.from.y); ctx.lineTo(item.to.x, item.to.y); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const p of [item.from, item.to]) { ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  } else if (box) {
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.setLineDash([]);
+    const handles = [
+      { x: box.x, y: box.y }, { x: box.x + box.w, y: box.y },
+      { x: box.x, y: box.y + box.h }, { x: box.x + box.w, y: box.y + box.h },
+    ];
+    for (const p of handles) { ctx.fillRect(p.x - 4, p.y - 4, 8, 8); ctx.strokeRect(p.x - 4, p.y - 4, 8, 8); }
+  }
   ctx.restore();
 }
 

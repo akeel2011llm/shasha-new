@@ -42,7 +42,7 @@ function blobToDataUrl(blob) {
 }
 
 async function stitch(payload) {
-  const { mode, frames, plan } = payload;
+  const { mode, frames, plan, crop } = payload;
   if (!Array.isArray(frames) || !frames.length || !plan) throw new Error('invalid-payload');
   const vertical = mode === 'portrait';
   const outputWidth = Math.max(1, Number(plan.outputWidth) || 0);
@@ -51,16 +51,20 @@ async function stitch(payload) {
   let canvas = null;
   try {
     const capturedScale = first.width / Math.max(1, frames[0].destWidth);
-    const rawWidth = outputWidth * capturedScale;
-    const rawHeight = outputHeight * capturedScale;
+    const cropX = crop ? Math.max(0, Math.round(crop.x * capturedScale)) : 0;
+    const cropY = crop ? Math.max(0, Math.round(crop.y * capturedScale)) : 0;
+    const cropW = crop ? Math.max(1, Math.round(crop.w * capturedScale)) : 0;
+    const cropH = crop ? Math.max(1, Math.round(crop.h * capturedScale)) : 0;
+    const rawWidth = crop ? cropW : outputWidth * capturedScale;
+    const rawHeight = crop ? cropH : outputHeight * capturedScale;
     let limit = 1;
     const pixels = rawWidth * rawHeight;
     if (pixels > MAX_CAPTURE_PIXELS) limit = Math.sqrt(MAX_CAPTURE_PIXELS / pixels);
     const maxDimension = Math.max(rawWidth, rawHeight);
     if (maxDimension * limit > MAX_OUTPUT_DIMENSION) limit = MAX_OUTPUT_DIMENSION / maxDimension;
     const finalScale = capturedScale * limit;
-    const width = Math.max(1, Math.floor(outputWidth * finalScale));
-    const height = Math.max(1, Math.floor(outputHeight * finalScale));
+    const width = Math.max(1, Math.floor((crop ? cropW : outputWidth * capturedScale) * limit));
+    const height = Math.max(1, Math.floor((crop ? cropH : outputHeight * capturedScale) * limit));
 
     canvas = document.createElement('canvas');
     canvas.width = width;
@@ -76,13 +80,21 @@ async function stitch(payload) {
       const frame = frames[index];
       const bitmap = index === 0 ? first : await loadBitmap(frame.dataUrl);
       try {
-        const sourceWidth = vertical ? bitmap.width : Math.min(bitmap.width, Math.round(frame.destWidth * capturedScale));
-        const sourceHeight = vertical ? Math.min(bitmap.height, Math.round(frame.destHeight * capturedScale)) : bitmap.height;
-        const destWidth = vertical ? width : Math.max(1, Math.round(frame.destWidth * finalScale));
-        const destHeight = vertical ? Math.max(1, Math.round(frame.destHeight * finalScale)) : height;
-        const destX = vertical ? 0 : Math.max(0, Math.round(frame.destX * finalScale));
-        const destY = vertical ? Math.max(0, Math.round(frame.destY * finalScale)) : 0;
-        context.drawImage(bitmap, 0, 0, sourceWidth, sourceHeight, destX, destY, destWidth, destHeight);
+        if (crop) {
+          const sx = Math.min(bitmap.width - 1, cropX);
+          const sy = Math.min(bitmap.height - 1, cropY);
+          const sw = Math.min(bitmap.width - sx, cropW);
+          const sh = Math.min(bitmap.height - sy, cropH);
+          context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+        } else {
+          const sourceWidth = vertical ? bitmap.width : Math.min(bitmap.width, Math.round(frame.destWidth * capturedScale));
+          const sourceHeight = vertical ? Math.min(bitmap.height, Math.round(frame.destHeight * capturedScale)) : bitmap.height;
+          const destWidth = vertical ? width : Math.max(1, Math.round(frame.destWidth * finalScale));
+          const destHeight = vertical ? Math.max(1, Math.round(frame.destHeight * finalScale)) : height;
+          const destX = vertical ? 0 : Math.max(0, Math.round(frame.destX * finalScale));
+          const destY = vertical ? Math.max(0, Math.round(frame.destY * finalScale)) : 0;
+          context.drawImage(bitmap, 0, 0, sourceWidth, sourceHeight, destX, destY, destWidth, destHeight);
+        }
       } finally {
         if (index !== 0) bitmap.close();
       }

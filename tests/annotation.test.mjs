@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  commitAnnotation, detectRtl, emptyAnnotationState, nextStepNumber, readableInk, rectFromPoints,
+  clampAnnotationSize, commitAnnotation, detectRtl, emptyAnnotationState, nextStepNumber, readableInk, rectFromPoints,
   redoAnnotation, undoAnnotation,
 } from '../apps/web/src/annotate.ts';
 
@@ -49,4 +49,11 @@ test('geometry helpers normalize rectangles and pick readable marker ink', () =>
   assert.equal(readableInk('#2563eb'), '#ffffff');
   assert.equal(readableInk('#ffffff'), '#111827');
   assert.equal(readableInk('#111827'), '#ffffff');
+});
+
+test('annotation size clamps to supported point range', () => {
+  assert.equal(clampAnnotationSize(4), 4);
+  assert.equal(clampAnnotationSize(0), 1);
+  assert.equal(clampAnnotationSize(99), 24);
+  assert.equal(clampAnnotationSize(Number.NaN), 4);
 });

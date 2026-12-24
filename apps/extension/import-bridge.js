@@ -37,9 +37,18 @@
     if (!data || data.source !== 'shasha-app') return;
     if (data.type === 'shasha-ready') {
       void deliver();
+      try {
+        const mode = window.localStorage.getItem('shasha-extension-scroll-mode');
+        if (mode === 'manual' || mode === 'auto') {
+          chrome.runtime.sendMessage({ target: 'background', type: 'shasha-set-scroll-mode', mode }).catch(() => {});
+        }
+      } catch { /* ignore */ }
     } else if (data.type === 'shasha-import-ack') {
       acked = true;
       chrome.runtime.sendMessage({ target: 'background', type: 'shasha-import-ack' }).catch(() => {});
+    } else if (data.type === 'shasha-set-scroll-mode') {
+      const mode = data.mode === 'manual' ? 'manual' : 'auto';
+      chrome.runtime.sendMessage({ target: 'background', type: 'shasha-set-scroll-mode', mode }).catch(() => {});
     }
   });
 

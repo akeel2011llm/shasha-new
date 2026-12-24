@@ -21,6 +21,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ status, capturing });
     return;
   }
+  if (message.type === 'shasha-set-scroll-mode') {
+    const scrollMode = message.mode === 'manual' ? 'manual' : 'auto';
+    chrome.storage.local.set({ scrollMode }).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message.type === 'shasha-start-capture') {
     if (capturing) {
       sendResponse({ ok: false });
@@ -121,7 +126,62 @@ async function restoreTab(tabId, original, hiddenFixed) {
   await runInTab(tabId, restorePage, [original ? original.x : 0, original ? original.y : 0, hiddenFixed]);
 }
 
-async function stitchInOffscreen(mode, frames, plan) {
+
+
+async function getAppUrl() {
+  const { appUrl } = await chrome.storage.local.get('appUrl');
+  return normalizeAppUrl(appUrl) || DEFAULT_APP_URL;
+}
+
+function selectAreaOverlay() {
+  return new Promise(resolve => {
+    if (window.__shashaSelecting) return resolve(null);
+    window.__shashaSelecting = true;
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:crosshair;background:rgba(20,30,50,.18);';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;border:2px solid #2f5ea8;background:rgba(47,94,168,.12);box-shadow:0 0 0 9999px rgba(20,30,50,.25);display:none;pointer-events:none;';
+    const hint = document.createElement('div');
+    hint.textContent = 'Drag to select an area. Press Esc to cancel.';
+    hint.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#1b2738;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 12px;border-radius:8px;z-index:2147483647;pointer-events:none;';
+    overlay.append(box, hint);
+    document.documentElement.appendChild(overlay);
+    let start = null;
+    const cleanup = (value) => { window.__shashaSelecting = false; overlay.remove(); window.removeEventListener('keydown', onKey, true); resolve(value); };
+    const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); cleanup(null); } };
+    window.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('mousedown', (event) => { start = { x: event.clientX, y: event.clientY }; box.style.display = 'block'; box.style.left = start.x + 'px'; box.style.top = start.y + 'px'; box.style.width = '0px'; box.style.height = '0px'; event.preventDefault(); });
+    overlay.addEventListener('mousemove', (event) => {
+      if (!start) return;
+      const x = Math.min(start.x, event.clientX); const y = Math.min(start.y, event.clientY);
+      const w = Math.abs(event.clientX - start.x); const h = Math.abs(event.clientY - start.y);
+      box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.width = w + 'px'; box.style.height = h + 'px';
+    });
+    overlay.addEventListener('mouseup', (event) => {
+      if (!start) return;
+      const x = Math.min(start.x, event.clientX); const y = Math.min(start.y, event.clientY);
+      const w = Math.abs(event.clientX - start.x); const h = Math.abs(event.clientY - start.y);
+      if (w < 6 || h < 6) return cleanup(null);
+      cleanup({ x, y, w, h, dpr: window.devicePixelRatio || 1 });
+    });
+  });
+}
+
+async function captureVisibleFrame(tab) {
+  const wait = Math.max(0, 560 - (Date.now() - lastCaptureAt));
+  if (wait) await delay(wait);
+  let dataUrl;
+  try {
+    dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  } catch {
+    await delay(650);
+    dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  }
+  lastCaptureAt = Date.now();
+  return dataUrl;
+}
+
+async function stitchInOffscreen(mode, frames, plan, crop) {
   if (!(await chrome.offscreen.hasDocument())) {
     try {
       await chrome.offscreen.createDocument({
@@ -145,12 +205,44 @@ async function stitchInOffscreen(mode, frames, plan) {
       destHeight: frame.destHeight,
     })),
     plan: { outputWidth: plan.outputWidth, outputHeight: plan.outputHeight },
+    crop,
   });
 }
 
-async function getAppUrl() {
-  const { appUrl } = await chrome.storage.local.get('appUrl');
-  return normalizeAppUrl(appUrl) || DEFAULT_APP_URL;
+async function getScrollMode() {
+  const { scrollMode } = await chrome.storage.local.get('scrollMode');
+  return scrollMode === 'manual' ? 'manual' : 'auto';
+}
+
+async function waitForManualScroll(tab, tabId, mode) {
+  const vertical = mode === 'portrait';
+  const frames = [];
+  let lastPos = null;
+  let stable = 0;
+  const seen = new Set();
+  const started = Date.now();
+  setStatus({ state: 'working', message: 'Manual mode: scroll the page. A frame is captured when scrolling stops. Wait at the end to finish.' });
+  while (Date.now() - started < 5 * 60 * 1000 && frames.length < 30) {
+    await delay(500);
+    const m = await runInTab(tabId, readMetrics);
+    if (!m) break;
+    const pos = vertical ? m.scrollY : m.scrollX;
+    const max = vertical ? Math.max(0, m.scrollHeight - m.viewportHeight) : Math.max(0, m.scrollWidth - m.viewportWidth);
+    if (lastPos === null || Math.abs(pos - lastPos) > 3) { lastPos = pos; stable = 0; continue; }
+    stable += 1;
+    const key = `${pos}`;
+    if (stable >= 2 && !seen.has(key)) {
+      seen.add(key);
+      const dataUrl = await captureVisibleFrame(tab);
+      frames.push({ dataUrl, destX: vertical ? 0 : pos, destY: vertical ? pos : 0, destWidth: m.viewportWidth, destHeight: m.viewportHeight, scrollX: m.scrollX, scrollY: m.scrollY, _metrics: m });
+      const atEnd = pos >= max - 4;
+      setStatus({ state: 'working', message: `Captured ${frames.length} frame${frames.length === 1 ? '' : 's'}. ${atEnd ? 'Reached the end — finishing…' : 'Scroll to the next section, then pause.'}` });
+      if (atEnd) { await delay(700); break; }
+    } else if (stable >= 6 && frames.length > 0 && pos >= max - 4) {
+      break;
+    }
+  }
+  return frames;
 }
 
 async function startCapture(mode) {
@@ -160,7 +252,7 @@ async function startCapture(mode) {
   let original = null;
   let hiddenFixed = false;
   try {
-    if (mode !== 'portrait' && mode !== 'landscape') throw new Error('Unknown capture mode.');
+    if (!['portrait', 'landscape', 'visible', 'area'].includes(mode)) throw new Error('Unknown capture mode.');
     setStatus({ state: 'working', message: 'Preparing…' });
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab || !tab.id) throw new Error('No active tab found.');
@@ -171,46 +263,56 @@ async function startCapture(mode) {
     const metrics = await runInTab(tabId, readMetrics);
     if (!metrics) throw new Error('Could not read this page. Reload it and try again.');
     original = { x: metrics.scrollX, y: metrics.scrollY };
-    const plan = planCapture(mode, metrics, { dpr: metrics.dpr });
-    if (!plan.ok) throw new Error(planMessage(plan));
 
-    const frames = [];
-    for (let index = 0; index < plan.frames.length; index += 1) {
-      const frame = plan.frames[index];
-      if (index === 1) {
-        await runInTab(tabId, hideFixedElements);
-        hiddenFixed = true;
-      }
-      await runInTab(tabId, scrollPage, [frame.scrollX, frame.scrollY]);
-      await delay(220);
-      const wait = Math.max(0, 560 - (Date.now() - lastCaptureAt));
-      if (wait) await delay(wait);
-      let dataUrl;
-      try {
-        dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-      } catch (firstError) {
-        await delay(650);
-        try {
-          dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-        } catch {
-          throw new Error('The browser refused to capture this tab. Keep the tab visible and active, then retry.');
+    let frames = [];
+    let plan = null;
+    let crop = null;
+
+    if (mode === 'visible') {
+      const dataUrl = await captureVisibleFrame(tab);
+      frames = [{ dataUrl, destX: 0, destY: 0, destWidth: metrics.viewportWidth, destHeight: metrics.viewportHeight }];
+      plan = { outputWidth: metrics.viewportWidth, outputHeight: metrics.viewportHeight };
+    } else if (mode === 'area') {
+      setStatus({ state: 'working', message: 'Drag to select an area in the tab…' });
+      const selected = await runInTab(tabId, selectAreaOverlay);
+      if (!selected) throw new Error('Area selection cancelled.');
+      await delay(120);
+      const dataUrl = await captureVisibleFrame(tab);
+      frames = [{ dataUrl, destX: 0, destY: 0, destWidth: metrics.viewportWidth, destHeight: metrics.viewportHeight }];
+      plan = { outputWidth: selected.w, outputHeight: selected.h };
+      crop = { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
+    } else {
+      const scrollMode = await getScrollMode();
+      if (scrollMode === 'manual') {
+        const captured = await waitForManualScroll(tab, tabId, mode);
+        if (!captured.length) throw new Error('No frames were captured. Scroll the page slowly and pause to capture each section.');
+        frames = captured;
+        const m = captured[0]._metrics || metrics;
+        plan = { outputWidth: mode === 'portrait' ? m.viewportWidth : Math.max(...captured.map(f => f.destX + f.destWidth)), outputHeight: mode === 'portrait' ? Math.max(...captured.map(f => f.destY + f.destHeight)) : m.viewportHeight };
+      } else {
+        plan = planCapture(mode, metrics, { dpr: metrics.dpr });
+        if (!plan.ok) throw new Error(planMessage(plan));
+        for (let index = 0; index < plan.frames.length; index += 1) {
+          const frame = plan.frames[index];
+          if (index === 1) { await runInTab(tabId, hideFixedElements); hiddenFixed = true; }
+          await runInTab(tabId, scrollPage, [frame.scrollX, frame.scrollY]);
+          await delay(220);
+          const dataUrl = await captureVisibleFrame(tab);
+          frames.push({ ...frame, dataUrl });
+          setStatus({ state: 'working', message: `Capturing frame ${index + 1} of ${plan.frames.length}…` });
         }
+        await restoreTab(tabId, original, hiddenFixed);
+        original = null;
+        hiddenFixed = false;
       }
-      lastCaptureAt = Date.now();
-      frames.push({ ...frame, dataUrl });
-      setStatus({ state: 'working', message: `Capturing frame ${index + 1} of ${plan.frames.length}…` });
     }
 
-    await restoreTab(tabId, original, hiddenFixed);
-    original = null;
-    hiddenFixed = false;
-
-    setStatus({ state: 'working', message: 'Stitching frames…' });
-    const stitched = await stitchInOffscreen(mode, frames, plan);
+    setStatus({ state: 'working', message: 'Preparing image…' });
+    const stitched = await stitchInOffscreen(mode, frames, plan, crop);
     if (!stitched || !stitched.ok) {
       throw new Error(stitched && stitched.error === 'too-large'
-        ? 'The capture is larger than the 5 MB PNG limit even after resizing. Zoom out or capture a shorter section.'
-        : 'The captured frames could not be processed. Try again.');
+        ? 'The capture is larger than the 5 MB PNG limit even after resizing. Zoom out or capture a smaller area.'
+        : 'The captured image could not be processed. Try again.');
     }
     const appUrl = await getAppUrl();
     await chrome.storage.session.set({

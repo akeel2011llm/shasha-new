@@ -19,25 +19,37 @@
     <p class="popup__intro">Capture a scrolling web page and send the finished PNG to your private Shasha library.</p>
 
     <div class="popup__actions">
-      <button id="capture-portrait" type="button" class="pop-btn pop-btn--primary">
-        <span aria-hidden="true">↕</span> Capture long page
+      <button id="capture-visible" type="button" class="pop-btn pop-btn--primary">
+        <span aria-hidden="true">▣</span> Capture visible area
+      </button>
+      <button id="capture-area" type="button" class="pop-btn">
+        <span aria-hidden="true">⌗</span> Select area in tab
+      </button>
+      <button id="capture-portrait" type="button" class="pop-btn">
+        <span aria-hidden="true">↕</span> Capture full page (long)
       </button>
       <button id="capture-landscape" type="button" class="pop-btn">
-        <span aria-hidden="true">↔</span> Capture wide page
+        <span aria-hidden="true">↔</span> Capture full page (wide)
       </button>
     </div>
 
-    <p id="status" class="popup__status" role="status" aria-live="polite">Ready. Shasha opens in a new tab with the preview — nothing is saved until you save it there.</p>
+    <p id="status" class="popup__status" role="status" aria-live="polite">Ready. Choose a capture mode. Nothing is saved until you save it in Shasha.</p>
 
     <ul class="popup__tips">
-      <li>Long page: full height of the current viewport width.</li>
-      <li>Wide page: full width at the current viewport height.</li>
-      <li>Keep the tab visible while frames are captured.</li>
+      <li>Visible area: captures what you currently see in the tab.</li>
+      <li>Select area: drag a rectangle inside the tab, then capture it.</li>
+      <li>Full page: auto-scrolls the tab and stitches frames (keep tab visible).</li>
       <li>Max 30 frames, 32 MP and 5 MB PNG; larger results are resized.</li>
     </ul>
 
     <details class="popup__settings">
-      <summary>App address (development)</summary>
+      <summary>Settings</summary>
+      <label for="scroll-mode">Full-page scroll mode</label>
+      <select id="scroll-mode">
+        <option value="auto">Auto scroll (capture automatically)</option>
+        <option value="manual">Manual scroll (wait for me to scroll, then finish)</option>
+      </select>
+      <p class="popup__hint">Manual mode: scroll the page yourself; Shasha captures after scrolling stops and finishes when you reach the end.</p>
       <label for="app-url">Shasha URL</label>
       <input id="app-url" type="url" spellcheck="false" autocomplete="off">
       <div class="popup__settings-row">

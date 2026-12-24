@@ -5,17 +5,29 @@ import type { Translator } from './i18n';
 import type { AnnotationSaveMode } from './library';
 import { Icon, StatusPill } from './ui';
 
+type ScrollCaptureMode = 'auto' | 'manual';
+function readScrollCaptureMode(): ScrollCaptureMode {
+  try { return localStorage.getItem('shasha-extension-scroll-mode') === 'manual' ? 'manual' : 'auto'; } catch { return 'auto'; }
+}
+
 export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
   profile: Profile;
   t: Translator;
   saveMode: AnnotationSaveMode;
   onSaveModeChange: (mode: AnnotationSaveMode) => void;
 }) {
+  const [scrollMode, setScrollMode] = useState<ScrollCaptureMode>(readScrollCaptureMode);
   const [savedMode, setSavedMode] = useState<AnnotationSaveMode | null>(null);
 
   function choose(mode: AnnotationSaveMode) {
     onSaveModeChange(mode);
     setSavedMode(mode);
+  }
+
+  function chooseScrollMode(mode: ScrollCaptureMode) {
+    setScrollMode(mode);
+    try { localStorage.setItem('shasha-extension-scroll-mode', mode); } catch { /* ignore */ }
+    window.postMessage({ source: 'shasha-app', type: 'shasha-set-scroll-mode', mode }, window.location.origin);
   }
 
   return (
@@ -99,6 +111,27 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
           <p className="field-hint" role="status" aria-live="polite">
             {savedMode ? t('saveModeSaved') : t('accountHint')}
           </p>
+
+          <div className="panel-divider" />
+          <div className="panel-heading">
+            <Icon name="scroll" />
+            <div><h2>{t('scrollCaptureMode')}</h2><p>{t('scrollCaptureModeHint')}</p></div>
+          </div>
+          <fieldset className="save-mode-options" aria-label={t('scrollCaptureMode')}>
+            {([
+              { value: 'auto' as const, label: 'scrollModeAuto' as const, hint: 'scrollModeAutoHint' as const },
+              { value: 'manual' as const, label: 'scrollModeManual' as const, hint: 'scrollModeManualHint' as const },
+            ]).map(option => (
+              <label key={option.value} className={`save-mode-option ${scrollMode === option.value ? 'active' : ''}`}>
+                <input type="radio" name="scroll-capture-mode" value={option.value} checked={scrollMode === option.value} onChange={() => chooseScrollMode(option.value)} />
+                <span>
+                  <strong>{t(option.label)}</strong>
+                  <small>{t(option.hint)}</small>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="field-hint">{t('scrollCaptureModeNote')}</p>
         </section>
       </div>
     </section>
