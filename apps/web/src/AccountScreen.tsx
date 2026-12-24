@@ -132,6 +132,19 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
             ))}
           </fieldset>
           <p className="field-hint">{t('scrollCaptureModeNote')}</p>
+
+          <div className="panel-divider" />
+          <div className="panel-heading">
+            <Icon name="download" />
+            <div><h2>{t('extensionDownloadTitle')}</h2><p>{t('extensionDownloadHint')}</p></div>
+          </div>
+          <div className="extension-download">
+            <a className="button primary" href="/downloads/shasha-extension.zip" download="shasha-extension.zip">
+              <Icon name="download" size={16} />
+              <span>{t('downloadExtension')}</span>
+            </a>
+            <p className="field-hint">{t('extensionInstallSteps')}</p>
+          </div>
         </section>
       </div>
     </section>
