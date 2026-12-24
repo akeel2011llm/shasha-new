@@ -881,3 +881,5 @@ textarea { resize: vertical; line-height: 1.65; }
 }
 
 .panel-divider { height: 1px; margin: 14px 0; background: var(--line); }
+
+.opacity-range { width: 96px; accent-color: var(--navy, #2f5ea8); }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CopyKey, Translator } from './i18n';
 import {
-  annotateTools, annotationColors, blobToCanvas, clampAnnotationSize, clampPoint, commitAnnotation, DEFAULT_ANNOTATION_SIZE,
+  annotateTools, annotationColors, blobToCanvas, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
   detectRtl, distance, drawAnnotation, drawSelection, emptyAnnotationState, exportAnnotatedPng, hitTestAnnotation, hitTestHandle,
   MAX_ANNOTATION_SIZE, MIN_ANNOTATION_SIZE, moveAnnotation, nextStepNumber, readableInk, rectFromPoints, redoAnnotation,
   renderAnnotated, resizeAnnotation, undoAnnotation,
@@ -49,6 +49,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const [color, setColor] = useState<string>(annotationColors[0].value);
   const [size, setSize] = useState<SizeChoice>(DEFAULT_ANNOTATION_SIZE);
   const [fillShape, setFillShape] = useState(false);
+  const [opacity, setOpacity] = useState<number>(DEFAULT_ANNOTATION_OPACITY);
   const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -71,6 +72,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     setOcrStatus('');
     setZoom(1);
     setFillShape(false);
+    setOpacity(DEFAULT_ANNOTATION_OPACITY);
     setSelectedId(null);
     dragRef.current = null;
     if (!open || !source) {
@@ -114,14 +116,14 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const undo = useCallback(() => { setState(undoAnnotation); setError(null); }, []);
   const redo = useCallback(() => { setState(redoAnnotation); setError(null); }, []);
 
-  function patchSelected(patch: Partial<Extract<Annotation, { type: 'rect' }>> & { color?: string; size?: number; fill?: boolean }) {
+  function patchSelected(patch: { color?: string; size?: number; fill?: boolean; opacity?: number }) {
     if (!selectedId) return;
     setState(current => {
       const idx = current.items.findIndex(item => item.id === selectedId);
       if (idx === -1) return current;
       const item = current.items[idx];
       if (item.type === 'redact') return current;
-      const nextItem = { ...item, ...patch } as Annotation;
+      const nextItem = { ...(item as Record<string, unknown>), ...(patch as Record<string, unknown>) } as unknown as Annotation;
       // don't create history for no-op
       if (JSON.stringify(item) === JSON.stringify(nextItem)) return current;
       const past = [...current.past, current.items];
@@ -166,17 +168,17 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   function draftFor(drag: Drag, current: Point): Annotation | null {
     const id = 'draft';
     if (drag.tool === 'arrow') {
-      return { id, type: 'arrow', from: drag.start, to: current, color, size };
+      return { id, type: 'arrow', from: drag.start, to: current, color, size, opacity };
     }
     if (drag.tool === 'rect' || drag.tool === 'ellipse') {
       const box = rectFromPoints(drag.start, current);
-      return { id, type: drag.tool, ...box, color, size, fill: fillShape };
+      return { id, type: drag.tool, ...box, color, size, fill: fillShape, opacity };
     }
     if (drag.tool === 'redact') {
       const box = rectFromPoints(drag.start, current);
       return { id, type: 'redact', ...box };
     }
-    return { id, type: drag.tool === 'highlight' ? 'highlight' : 'pen', points: [...drag.points], color, size };
+    return { id, type: drag.tool === 'highlight' ? 'highlight' : 'pen', points: [...drag.points], color, size, opacity };
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -200,6 +202,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
       setSelectedId(hit.id);
       if ('color' in hit) setColor(hit.color);
       if ('size' in hit) setSize(hit.size);
+      if ('opacity' in hit && typeof hit.opacity === 'number') setOpacity(hit.opacity);
       if (hit.type === 'rect' || hit.type === 'ellipse') setFillShape(!!hit.fill);
       const handle = hitTestHandle(hit, point, image.width, image.height);
       const drag: Drag = { pointerId: event.pointerId, start: point, tool, points: [point], mode: handle ? 'resize' : 'move', itemId: hit.id, origin: hit, handle: handle ?? undefined };
@@ -215,14 +218,14 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
         return;
       }
       const id = crypto.randomUUID();
-      setState(current => commitAnnotation(current, { id, type: 'text', x: point.x, y: point.y, text: label, color, size, rtl: detectRtl(label) }));
+      setState(current => commitAnnotation(current, { id, type: 'text', x: point.x, y: point.y, text: label, color, size, rtl: detectRtl(label), opacity }));
       setSelectedId(id);
       setText('');
       return;
     }
     if (tool === 'step') {
       const id = crypto.randomUUID();
-      setState(current => commitAnnotation(current, { id, type: 'step', x: point.x, y: point.y, number: nextStepNumber(current.items), color, size }));
+      setState(current => commitAnnotation(current, { id, type: 'step', x: point.x, y: point.y, number: nextStepNumber(current.items), color, size, opacity }));
       setSelectedId(id);
       return;
     }
@@ -445,6 +448,23 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
                   <div className="annotator-group" role="group" aria-label={t('shapeFill')}>
                     <button type="button" className={`size-button ${!fillShape ? 'active' : ''}`} aria-pressed={!fillShape} onClick={() => { setFillShape(false); patchSelected({ fill: false }); }} disabled={toolbarBusy}>{t('shapeOutline')}</button>
                     <button type="button" className={`size-button ${fillShape ? 'active' : ''}`} aria-pressed={fillShape} onClick={() => { setFillShape(true); patchSelected({ fill: true }); }} disabled={toolbarBusy}>{t('shapeFilled')}</button>
+                  </div>
+                )}
+                {tool !== 'redact' && (
+                  <div className="annotator-group size-points" role="group" aria-label={t('opacity')}>
+                    <span className="size-label">{t('opacity')}</span>
+                    <input
+                      className="opacity-range"
+                      type="range"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={opacity}
+                      onChange={event => { const next = clampOpacity(Number(event.target.value)); setOpacity(next); patchSelected({ opacity: next }); }}
+                      disabled={toolbarBusy}
+                      aria-label={t('opacity')}
+                    />
+                    <span className="size-unit">{opacity}%</span>
                   </div>
                 )}
               </>

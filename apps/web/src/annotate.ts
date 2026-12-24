@@ -8,11 +8,11 @@ export type SizeChoice = number;
 export type Point = { x: number; y: number };
 
 export type Annotation =
-  | { id: string; type: 'arrow'; from: Point; to: Point; color: string; size: SizeChoice }
-  | { id: string; type: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: string; size: SizeChoice; fill?: boolean }
-  | { id: string; type: 'pen' | 'highlight'; points: Point[]; color: string; size: SizeChoice }
-  | { id: string; type: 'text'; x: number; y: number; text: string; color: string; size: SizeChoice; rtl: boolean }
-  | { id: string; type: 'step'; x: number; y: number; number: number; color: string; size: SizeChoice }
+  | { id: string; type: 'arrow'; from: Point; to: Point; color: string; size: SizeChoice; opacity?: number }
+  | { id: string; type: 'rect' | 'ellipse'; x: number; y: number; w: number; h: number; color: string; size: SizeChoice; fill?: boolean; opacity?: number }
+  | { id: string; type: 'pen' | 'highlight'; points: Point[]; color: string; size: SizeChoice; opacity?: number }
+  | { id: string; type: 'text'; x: number; y: number; text: string; color: string; size: SizeChoice; rtl: boolean; opacity?: number }
+  | { id: string; type: 'step'; x: number; y: number; number: number; color: string; size: SizeChoice; opacity?: number }
   | { id: string; type: 'redact'; x: number; y: number; w: number; h: number };
 
 export type AnnotationState = {
@@ -88,6 +88,11 @@ export function distance(a: Point, b: Point): number {
 export const MIN_ANNOTATION_SIZE = 1;
 export const MAX_ANNOTATION_SIZE = 24;
 export const DEFAULT_ANNOTATION_SIZE = 4;
+export const DEFAULT_ANNOTATION_OPACITY = 100;
+export function clampOpacity(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_ANNOTATION_OPACITY;
+  return Math.min(100, Math.max(10, Math.round(value)));
+}
 
 export function clampAnnotationSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_ANNOTATION_SIZE;
@@ -125,7 +130,7 @@ export function readableInk(hex: string): '#ffffff' | '#111827' {
   return luminance > 0.5 ? '#111827' : '#ffffff';
 }
 
-function drawPen(ctx: CanvasRenderingContext2D, points: Point[], color: string, size: SizeChoice, width: number, height: number, highlight: boolean) {
+function drawPen(ctx: CanvasRenderingContext2D, points: Point[], color: string, size: SizeChoice, width: number, height: number, highlight: boolean, opacity = 100) {
   if (!points.length) return;
   const lineWidth = highlight ? strokeWidth(size, width, height) * 3.2 : strokeWidth(size, width, height);
   ctx.save();
@@ -134,7 +139,7 @@ function drawPen(ctx: CanvasRenderingContext2D, points: Point[], color: string, 
   ctx.lineWidth = lineWidth;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.globalAlpha = highlight ? 0.38 : 1;
+  ctx.globalAlpha = (highlight ? 0.38 : 1) * (clampOpacity(opacity) / 100);
   if (points.length === 1) {
     ctx.beginPath();
     ctx.arc(points[0].x, points[0].y, lineWidth / 2, 0, Math.PI * 2);
@@ -154,7 +159,7 @@ function drawPen(ctx: CanvasRenderingContext2D, points: Point[], color: string, 
   ctx.restore();
 }
 
-function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, color: string, size: SizeChoice, width: number, height: number) {
+function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, color: string, size: SizeChoice, width: number, height: number, opacity = 100) {
   const lineWidth = strokeWidth(size, width, height);
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   const headLength = Math.max(14, lineWidth * 4.5);
@@ -162,6 +167,7 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, color:
   const baseX = to.x - Math.cos(angle) * headLength;
   const baseY = to.y - Math.sin(angle) * headLength;
   ctx.save();
+  ctx.globalAlpha = clampOpacity(opacity) / 100;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = lineWidth;
@@ -183,6 +189,7 @@ function drawArrow(ctx: CanvasRenderingContext2D, from: Point, to: Point, color:
 function drawText(ctx: CanvasRenderingContext2D, item: Extract<Annotation, { type: 'text' }>, width: number, height: number) {
   const fontSize = textFontSize(item.size, width, height);
   ctx.save();
+  ctx.globalAlpha = clampOpacity(item.opacity ?? 100) / 100;
   ctx.font = `700 ${fontSize}px "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -334,12 +341,13 @@ export function drawAnnotation(
     return;
   }
   if (item.type === 'arrow') {
-    drawArrow(ctx, item.from, item.to, item.color, item.size, width, height);
+    drawArrow(ctx, item.from, item.to, item.color, item.size, width, height, item.opacity ?? 100);
     return;
   }
   if (item.type === 'rect' || item.type === 'ellipse') {
     const lineWidth = strokeWidth(item.size, width, height);
     ctx.save();
+    ctx.globalAlpha = clampOpacity(item.opacity ?? 100) / 100;
     ctx.strokeStyle = item.color;
     ctx.fillStyle = item.color;
     ctx.lineWidth = lineWidth;
@@ -352,16 +360,17 @@ export function drawAnnotation(
       ctx.ellipse(item.x + item.w / 2, item.y + item.h / 2, Math.max(1, item.w / 2 - lineWidth / 2), Math.max(1, item.h / 2 - lineWidth / 2), 0, 0, Math.PI * 2);
     }
     if (item.fill) {
-      ctx.globalAlpha = 0.22;
+      const base = ctx.globalAlpha;
+      ctx.globalAlpha = base * 0.25;
       ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = base;
     }
     ctx.stroke();
     ctx.restore();
     return;
   }
   if (item.type === 'pen' || item.type === 'highlight') {
-    drawPen(ctx, item.points, item.color, item.size, width, height, item.type === 'highlight');
+    drawPen(ctx, item.points, item.color, item.size, width, height, item.type === 'highlight', item.opacity ?? 100);
     return;
   }
   if (item.type === 'text') {
@@ -371,6 +380,7 @@ export function drawAnnotation(
   if (item.type === 'step') {
     const radius = stepRadius(item.size, width, height);
     ctx.save();
+    ctx.globalAlpha = clampOpacity(item.opacity ?? 100) / 100;
     ctx.beginPath();
     ctx.arc(item.x, item.y, radius, 0, Math.PI * 2);
     ctx.fillStyle = item.color;
