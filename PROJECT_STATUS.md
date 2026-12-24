@@ -2,7 +2,7 @@
 
 Updated 24 December 2026.
 
-## Phase 2 additions: paper workspace, annotation, scrolling capture, share picker (local work, branch `phase2/workspace-polish`, not yet committed or pushed)
+## Phase 2 additions: paper workspace, annotation, scrolling capture, share picker (commit `e11ef53` on branch `phase2/workspace-polish`, pushed; `main` unchanged pending migrations)
 
 Decisions approved for this pass:
 
