@@ -71,10 +71,10 @@ test('PNG downscale steps are bounded and app URL only accepts known Shasha orig
   assert.equal(nextDownscale(1), 0.85);
   assert.equal(nextDownscale(0.36), 0.35);
   assert.equal(nextDownscale(0.35), null);
-  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha.akeel2011llm.workers.dev/');
+  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha.akeel2011.workers.dev/');
   assert.equal(normalizeAppUrl('http://127.0.0.1:5173/library?x=1'), 'http://127.0.0.1:5173/');
   assert.equal(normalizeAppUrl('https://evil.example/'), null);
   assert.equal(normalizeAppUrl('javascript:alert(1)'), null);
   assert.equal(normalizeAppUrl(''), null);
-  assert.ok(ALLOWED_ORIGINS.includes('https://shasha.akeel2011llm.workers.dev'));
+  assert.ok(ALLOWED_ORIGINS.includes('https://shasha.akeel2011.workers.dev'));
 });
