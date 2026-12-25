@@ -91,18 +91,21 @@ test('screenshot upload requests keep flat PNGs raw and send layered saves as mu
   assert.equal(raw.headers['Content-Type'], 'application/octet-stream');
   assert.equal(raw.headers['x-item-id'], itemId);
   assert.equal(raw.headers['x-replace'], undefined);
-  const replaceRaw = screenshotUploadRequest(itemId, flat, undefined, true);
+  const replacementId = '00000000-0000-4000-8000-000000000002';
+  const replaceRaw = screenshotUploadRequest(itemId, flat, undefined, true, replacementId);
   assert.equal(replaceRaw.body, flat);
   assert.equal(replaceRaw.headers['x-replace'], 'true');
+  assert.equal(replaceRaw.headers['x-replace-id'], replacementId);
 
   const base = new Blob([new Uint8Array([4, 5])], {type: 'image/png'});
   const layers = {version: 1, width: 10, height: 20, items: []};
-  const layered = screenshotUploadRequest(itemId, flat, {base, layers}, true);
+  const layered = screenshotUploadRequest(itemId, flat, {base, layers}, true, replacementId);
   assert.ok(layered.body instanceof FormData);
   // The browser must set the multipart boundary itself.
   assert.equal(layered.headers['Content-Type'], undefined);
   assert.equal(layered.headers['x-item-id'], itemId);
   assert.equal(layered.headers['x-replace'], 'true');
+  assert.equal(layered.headers['x-replace-id'], replacementId);
   const imagePart = layered.body.get('image');
   const basePart = layered.body.get('base');
   assert.ok(imagePart instanceof Blob);

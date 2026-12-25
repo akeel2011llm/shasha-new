@@ -2,12 +2,19 @@
 
 Updated 25 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 25 December 2026 — staged upload function deployed
+
+- Owner authorized replacing the live upload function for project `leuzlmsduuozdavpujha`, which serves the public sites. Applied `20261225090100_phase2_screenshot_staged_replace.sql`: replacement uploads to a new, initially unreadable Storage path, then atomically changes the metadata pointer after both PNG objects pass Storage-size checks. A private durable job records abandoned stages and superseded objects for the existing ten-minute cleanup schedule. The old flattened image remains readable if staging or finalization fails.
+- Deployed `screenshot-cleanup` v5 followed by `screenshot-upload` v8; JWT verification remains enabled for upload and disabled for secret-authenticated cleanup. Post-migration checks: 3 screenshot rows, 1 share, 0 replacement jobs; authenticated role cannot read private jobs or call cleanup RPCs, while the service role can. Public-site upload preflight returned HTTP 204; unauthenticated upload returned HTTP 401; cleanup schedule is active.
+- Local verification: `npm test` passed 55/55 (including staged copy, staged layered replacement, recipient/base isolation, failed/incomplete uploads, quota recheck, approval revocation and cleanup retry); `npm run typecheck` and `npm run build` passed. These are not a substitute for a real ordinary-user session against live Storage. **The updated web frontend is still on `phase2/layers-shortcuts`, not deployed.** Live authenticated upload/replacement/revocation/expiry QA and a demonstrated backup/recovery path are still required. Supabase currently reports no hosted backups or PITR; CLI schema dump requires unavailable Docker/Podman.
+- Recovery boundary: do not redeploy the pre-staging (v7) upload function against versioned screenshot paths or drop either 25 December migration. On a new failure, leave the schema and cleanup jobs in place, investigate without resetting rows, and deploy a forward fix; orphan objects remain private while cleanup retries. This is not a substitute for an external backup of user content.
+
 ## 25 December 2026 — authorized Supabase backend rollout, first safe step
 
 - Owner signed in as `akeel2011llm@gmail.com` and authorized changes to `leuzlmsduuozdavpujha`. Supabase labels it **Shasha-Dev**, but the CLI targets its production branch and the public sites use this project.
 - Read-only checks confirmed the three previously unrecorded migrations (`20261223090000`, `20261224090000`, `20261224090100`) already had their expected functions, grants and share timestamp column. Repaired **migration history only** to mark them applied; did not rerun their SQL. The layered migration was then the sole pending file.
 - Applied `20261225090000_phase2_screenshot_layers.sql` transactionally. Post-check: 3 existing screenshot rows and 1 share remain; approved clients retain `id`/`object_path` SELECT but cannot directly SELECT `annotations`; four new public layered RPCs and the owner-only Storage base policy exist. No data reset or client upload was attempted.
-- Deployed `screenshot-cleanup` version 4 with JWT verification still disabled (its wrapper requires the existing secret); `screenshot-upload` remains version 7. **Do not publish the layered web frontend as a complete feature yet:** layered uploads are not live. The in-place replacement path needs a staged/recoverable design before deploying a new upload function.
+- Deployed `screenshot-cleanup` version 4 with JWT verification still disabled (its wrapper requires the existing secret); `screenshot-upload` remained version 7 **at this step**. The next section records the subsequent staged replacement rollout.
 - Supabase reports no hosted backups or PITR for this project. A schema-only CLI dump was attempted but could not run because Docker/Podman is not installed; the incomplete empty file was removed. A complete recovery plan and ordinary-session live tests remain release blockers.
 
 ## 25 December 2026 — layered screenshots, panning, shortcuts and UI pass (local only)

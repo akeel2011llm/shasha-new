@@ -77,7 +77,7 @@ async function uploadNew(admin:ReturnType<typeof createClient>,path:string,bytes
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
  if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
- const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id, x-replace','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+  const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id, x-replace, x-replace-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
  const token=req.headers.get('authorization')??'';
@@ -94,30 +94,35 @@ Deno.serve(async req=>{
  if(approval.error||approval.data!==true)return new Response('Forbidden',{status:403,headers});
  const parsed=await parseUpload(req);
  if('error' in parsed)return new Response(parsed.error,{status:parsed.status,headers});
- const ownerId=identity.data.user.id;
- const path=`${ownerId}/${id}`;
- const replace=req.headers.get('x-replace')==='true';
- const admin=createClient(base,service,{auth:{persistSession:false}});
- const bucket=admin.storage.from('shasha-media');
-
- if(parsed.kind==='layered'){
-  const {image,base:baseBytes,layers}=parsed.layered;
-  const size=image.length,baseSize=baseBytes.length;
-  if(replace){
-   // Replace in place: ownership, active state and quota (including the old
-   // base object) are checked first, both objects are written, and metadata is
-   // finalized only after Storage confirms both new sizes. Shares stay linked.
-   const prepared=await user.rpc('prepare_layered_screenshot_replace',{target:id,new_size:size,base_size:baseSize});
+  const ownerId=identity.data.user.id;
+  const path=`${ownerId}/${id}`;
+  const replace=req.headers.get('x-replace')==='true';
+  const replacementId=replace?(req.headers.get('x-replace-id')??crypto.randomUUID()):null;
+  if(replacementId&&!uuid.test(replacementId))return new Response('Invalid request',{status:400,headers});
+  const admin=createClient(base,service,{auth:{persistSession:false}});
+  // A staged object cannot be read under the Storage policy until the owner-
+  // checked finalize RPC switches the metadata pointer. The previous object
+  // stays untouched and readable if either upload or finalization fails.
+  const stagedReplace=async(image:Uint8Array,baseBytes:Uint8Array|null,layers:LayerDocument|null)=>{
+   if(!replacementId)return new Response('Invalid request',{status:400,headers});
+   const size=image.length,baseSize=baseBytes?.length??null;
+   const stagedPath=`${ownerId}/${id}/${replacementId}`;
+   const prepared=await user.rpc('prepare_staged_screenshot_replace',{target:id,replacement_id:replacementId,new_size:size,base_size:baseSize});
    if(prepared.error)return new Response('Unable to replace image',{status:prepared.error.code==='PGRST202'?503:403,headers});
-   if(prepared.data!==true)return new Response('Unable to replace image',{status:403,headers});
-   const replacedImage=await bucket.upload(path,image,{contentType:'image/png',upsert:true});
-   if(replacedImage.error)return new Response('Upload failed',{status:500,headers});
-   const replacedBase=await bucket.upload(`${path}/base`,baseBytes,{contentType:'image/png',upsert:true});
-   if(replacedBase.error)return new Response('Upload failed',{status:500,headers});
-   const finalized=await user.rpc('finalize_layered_screenshot_replace',{target:id,new_size:size,base_size:baseSize,layers});
+   if(prepared.data!==stagedPath)return new Response('Unable to replace image',{status:403,headers});
+   if(!await uploadNew(admin,stagedPath,image,'image/png'))return new Response('Upload failed',{status:500,headers});
+   if(baseBytes&&!await uploadNew(admin,`${stagedPath}/base`,baseBytes,'image/png'))return new Response('Upload failed',{status:500,headers});
+   const finalized=await user.rpc('finalize_staged_screenshot_replace',{
+    target:id,replacement_id:replacementId,new_size:size,base_size:baseSize,layers,
+   });
    if(finalized.error||finalized.data!==true)return new Response('Upload could not be finalized',{status:403,headers});
-   return new Response(JSON.stringify({id,replaced:true,layered:true}),{status:200,headers:{...headers,'Content-Type':'application/json'}});
-  }
+   return new Response(JSON.stringify({id,replaced:true,...(layers?{layered:true}:{})}),{status:200,headers:{...headers,'Content-Type':'application/json'}});
+  };
+
+  if(parsed.kind==='layered'){
+   const {image,base:baseBytes,layers}=parsed.layered;
+   const size=image.length,baseSize=baseBytes.length;
+   if(replace)return stagedReplace(image,baseBytes,layers);
   const reservation=await user.rpc('reserve_layered_screenshot',{item_id:id,size_bytes:size,image_type:'image/png',base_size:baseSize,layers});
   if(reservation.error)return new Response('Unable to reserve image',{status:reservation.error.code==='PGRST202'?503:403,headers});
   if(reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
@@ -128,19 +133,8 @@ Deno.serve(async req=>{
   return new Response(JSON.stringify({id,layered:true}),{status:201,headers:{...headers,'Content-Type':'application/json'}});
  }
 
- const bytes=parsed.flat,size=bytes.length;
- if(replace){
-  // Replace an existing unlayered image in place. Ownership, active state and
-  // quota are checked before Storage is overwritten, and metadata is only
-  // finalized after Storage confirms the new object. Sharing is unchanged.
-  const prepared=await user.rpc('prepare_screenshot_replace',{target:id,new_size:size});
-  if(prepared.error||prepared.data!==true)return new Response('Unable to replace image',{status:403,headers});
-  const replaced=await bucket.upload(path,bytes,{contentType:'image/png',upsert:true});
-  if(replaced.error)return new Response('Upload failed',{status:500,headers});
-  const finalized=await user.rpc('finalize_screenshot_replace',{target:id,new_size:size});
-  if(finalized.error||finalized.data!==true)return new Response('Upload could not be finalized',{status:403,headers});
-  return new Response(JSON.stringify({id,replaced:true}),{status:200,headers:{...headers,'Content-Type':'application/json'}});
- }
+  const bytes=parsed.flat,size=bytes.length;
+  if(replace)return stagedReplace(bytes,null,null);
  const reservation=await user.rpc('reserve_screenshot',{item_id:id,size_bytes:size,image_type:'image/png'});
  if(reservation.error||reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
  if(!await uploadNew(admin,path,bytes,'image/png')){

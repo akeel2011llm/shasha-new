@@ -338,9 +338,10 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     setNotice(null);
     const { item, blob, layered } = replacePending;
     const client = supabase;
+    const replacementId = crypto.randomUUID();
     try {
       const send = (payload: LayeredPayload | undefined) => {
-        const request = screenshotUploadRequest(item.id, blob, payload, true);
+        const request = screenshotUploadRequest(item.id, blob, payload, true, replacementId);
         return client.functions.invoke('screenshot-upload', { body: request.body, headers: request.headers });
       };
       let result = await send(layered);

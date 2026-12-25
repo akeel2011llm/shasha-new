@@ -1,6 +1,6 @@
 // The Supabase server wrapper authenticates the project secret key.
 import {withSupabase} from 'npm:@supabase/server@1.10.0';
-import {cleanupBatch} from './cleanup.ts';
+import {cleanupBatch,cleanupReplacements} from './cleanup.ts';
 Deno.serve(withSupabase({auth:'secret'},async(req,ctx)=>{
  if(req.method!=='POST')return new Response('Method not allowed',{status:405});
  const admin=ctx.supabaseAdmin;
@@ -16,5 +16,12 @@ Deno.serve(withSupabase({auth:'secret'},async(req,ctx)=>{
   async remove(path){const result=await admin.storage.from('shasha-media').remove([path]);if(result.error)throw result.error;},
   async finish(id){const result=await admin.from('screenshot_items').delete().eq('id',id).eq('status','deleting');if(result.error)throw result.error;}
  });
- return new Response(null,{status:ok?204:503,headers:{'Cache-Control':'no-store'}});
+  const jobs=await admin.rpc('list_screenshot_replacement_cleanup');
+  if(jobs.error)return new Response('Cleanup unavailable',{status:503});
+  const replacementsOk=await cleanupReplacements(jobs.data,{
+   async claim(id){const result=await admin.rpc('claim_screenshot_replacement_cleanup',{target:id});if(result.error)throw result.error;return result.data===true;},
+   async remove(path){const result=await admin.storage.from('shasha-media').remove([path]);if(result.error)throw result.error;},
+   async finish(id){const result=await admin.rpc('finish_screenshot_replacement_cleanup',{target:id});if(result.error)throw result.error;return result.data===true;}
+  });
+  return new Response(null,{status:ok&&replacementsOk?204:503,headers:{'Cache-Control':'no-store'}});
 }));

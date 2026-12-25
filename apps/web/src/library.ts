@@ -85,9 +85,13 @@ export function screenshotUploadRequest(
   blob: Blob,
   layered?: LayeredPayload | null,
   replace = false,
+  replacementId?: string,
 ): { body: Blob | FormData; headers: Record<string, string> } {
   const headers: Record<string, string> = { 'x-item-id': itemId };
-  if (replace) headers['x-replace'] = 'true';
+  if (replace) {
+    headers['x-replace'] = 'true';
+    if (replacementId) headers['x-replace-id'] = replacementId;
+  }
   if (layered) {
     const form = new FormData();
     form.append('image', blob, 'image.png');
