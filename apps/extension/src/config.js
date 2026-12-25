@@ -5,6 +5,8 @@ export const DEFAULT_APP_URL = 'https://shasha.akeel2011.workers.dev/';
 // captures are handed to the already signed-in Shasha tab.
 export const ALLOWED_ORIGINS = [
   'https://shasha.akeel2011.workers.dev',
+  'https://shasha1.vercel.app',
+  'https://shasha.gulfit.uk',
   'http://127.0.0.1:5173',
   'http://127.0.0.1:4173',
   'http://localhost:5173',

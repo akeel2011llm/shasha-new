@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Profile } from '@shasha/shared';
 import { googleEnabled } from './auth';
-import type { Translator } from './i18n';
+import type { CopyKey, Translator } from './i18n';
 import type { AnnotationSaveMode } from './library';
+import {
+  DEFAULT_CAPTURE_SHORTCUTS, EXTENSION_CAPTURE_SHORTCUT_DEFAULTS, bindingFromKeyboardEvent, formatShortcut,
+  sameShortcut, shortcutConflict, type CaptureShortcuts, type CaptureShortcutAction, type ExtensionCaptureMode,
+} from './shortcuts';
 import { Icon, StatusPill } from './ui';
 
 type ScrollCaptureMode = 'auto' | 'manual';
@@ -10,18 +14,73 @@ function readScrollCaptureMode(): ScrollCaptureMode {
   try { return localStorage.getItem('shasha-extension-scroll-mode') === 'manual' ? 'manual' : 'auto'; } catch { return 'auto'; }
 }
 
-export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
+const shortcutRows: { action: CaptureShortcutAction; label: CopyKey; hint: CopyKey }[] = [
+  { action: 'capture', label: 'shortcutCaptureLabel', hint: 'shortcutCaptureHint' },
+  { action: 'assisted', label: 'shortcutAssistedLabel', hint: 'shortcutAssistedHint' },
+];
+const extensionRows: { mode: ExtensionCaptureMode; label: CopyKey }[] = [
+  { mode: 'visible', label: 'shortcutExtVisible' },
+  { mode: 'area', label: 'shortcutExtArea' },
+  { mode: 'portrait', label: 'shortcutExtPortrait' },
+  { mode: 'landscape', label: 'shortcutExtLandscape' },
+];
+
+export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts }: {
   profile: Profile;
   t: Translator;
   saveMode: AnnotationSaveMode;
   onSaveModeChange: (mode: AnnotationSaveMode) => void;
+  shortcuts: CaptureShortcuts;
+  onShortcutsChange: (shortcuts: CaptureShortcuts) => void;
+  extensionShortcuts: Partial<Record<ExtensionCaptureMode, string>> | null;
 }) {
   const [scrollMode, setScrollMode] = useState<ScrollCaptureMode>(readScrollCaptureMode);
   const [savedMode, setSavedMode] = useState<AnnotationSaveMode | null>(null);
+  const [listening, setListening] = useState<CaptureShortcutAction | null>(null);
+  const [shortcutMessage, setShortcutMessage] = useState<{ kind: 'saved' } | { kind: 'error'; key: CopyKey } | null>(null);
 
   function choose(mode: AnnotationSaveMode) {
     onSaveModeChange(mode);
     setSavedMode(mode);
+  }
+
+  function beginShortcut(action: CaptureShortcutAction) {
+    setListening(action);
+    setShortcutMessage(null);
+  }
+
+  function handleShortcutKey(action: CaptureShortcutAction, event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (listening !== action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      setListening(null);
+      return;
+    }
+    const result = bindingFromKeyboardEvent(event.nativeEvent);
+    if (!result) return; // Modifier-only press: wait for the main key.
+    if ('error' in result) {
+      setShortcutMessage({ kind: 'error', key: result.error });
+      return;
+    }
+    if (shortcutConflict(shortcuts, action, result.binding)) {
+      setShortcutMessage({ kind: 'error', key: 'shortcutConflict' });
+      return;
+    }
+    onShortcutsChange({ ...shortcuts, [action]: result.binding });
+    setListening(null);
+    setShortcutMessage({ kind: 'saved' });
+  }
+
+  function resetShortcut(action: CaptureShortcutAction) {
+    const binding = DEFAULT_CAPTURE_SHORTCUTS[action];
+    if (shortcutConflict(shortcuts, action, binding)) {
+      setShortcutMessage({ kind: 'error', key: 'shortcutConflict' });
+      return;
+    }
+    onShortcutsChange({ ...shortcuts, [action]: binding });
+    setListening(null);
+    setShortcutMessage({ kind: 'saved' });
   }
 
   function chooseScrollMode(mode: ScrollCaptureMode) {
@@ -132,6 +191,81 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange }: {
             ))}
           </fieldset>
           <p className="field-hint">{t('scrollCaptureModeNote')}</p>
+
+          <div className="panel-divider" />
+          <div className="panel-heading">
+            <Icon name="image" size={18} />
+            <div>
+              <h2>{t('captureShortcutsTitle')}</h2>
+              <p>{t('captureShortcutsHint')}</p>
+            </div>
+          </div>
+          <div className="shortcut-rows">
+            {shortcutRows.map(row => {
+              const binding = shortcuts[row.action];
+              const active = listening === row.action;
+              const label = active ? t('shortcutListening') : formatShortcut(binding);
+              return (
+                <div className={`shortcut-row${active ? ' is-listening' : ''}`} key={row.action}>
+                  <div className="shortcut-copy">
+                    <strong>{t(row.label)}</strong>
+                    <small>{t(row.hint)}</small>
+                  </div>
+                  <div className="shortcut-controls">
+                    <button
+                      type="button"
+                      className={`shortcut-recorder${active ? ' is-listening' : ''}`}
+                      onClick={() => beginShortcut(row.action)}
+                      onBlur={() => { if (listening === row.action) setListening(null); }}
+                      onKeyDown={event => handleShortcutKey(row.action, event)}
+                      aria-label={`${t(row.label)}: ${label}`}
+                      aria-pressed={active}
+                    >
+                      <span dir="ltr">{label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      onClick={() => resetShortcut(row.action)}
+                      disabled={sameShortcut(binding, DEFAULT_CAPTURE_SHORTCUTS[row.action])}
+                    >
+                      {t('shortcutReset')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="field-hint">{t('shortcutHint')}</p>
+          {shortcutMessage && (
+            <p className={`field-hint${shortcutMessage.kind === 'error' ? ' field-error' : ''}`} role="status" aria-live="polite">
+              {shortcutMessage.kind === 'saved' ? t('shortcutSaved') : t(shortcutMessage.key)}
+            </p>
+          )}
+
+          <div className="panel-divider" />
+          <div className="panel-heading">
+            <Icon name="scroll" size={18} />
+            <div>
+              <h2>{t('extensionShortcutsTitle')}</h2>
+              <p>{t('extensionShortcutsHint')}</p>
+            </div>
+          </div>
+          <ul className="extension-shortcut-list">
+            {extensionRows.map(row => (
+              <li key={row.mode}>
+                <span>{t(row.label)}</span>
+                {extensionShortcuts === null
+                  ? <span className="extension-shortcut-suggestion">{t('shortcutSuggested', { shortcut: EXTENSION_CAPTURE_SHORTCUT_DEFAULTS[row.mode] })}</span>
+                  : extensionShortcuts[row.mode]
+                    ? <kbd dir="ltr">{extensionShortcuts[row.mode]}</kbd>
+                    : <span className="muted">{t('shortcutUnassigned')}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="field-hint">
+            {t('extensionShortcutsNote')} <code dir="ltr">chrome://extensions/shortcuts</code>
+          </p>
 
           <div className="panel-divider" />
           <div className="panel-heading">

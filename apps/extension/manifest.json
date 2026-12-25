@@ -12,10 +12,30 @@
   ],
   "host_permissions": [
     "https://shasha.akeel2011.workers.dev/*",
+    "https://shasha1.vercel.app/*",
+    "https://shasha.gulfit.uk/*",
     "http://127.0.0.1:5173/*",
     "http://127.0.0.1:4173/*",
     "http://localhost:5173/*"
   ],
+  "commands": {
+    "capture-visible": {
+      "suggested_key": { "default": "Alt+Shift+1" },
+      "description": "Capture the visible area"
+    },
+    "capture-area": {
+      "suggested_key": { "default": "Alt+Shift+2" },
+      "description": "Select an area to capture"
+    },
+    "capture-portrait": {
+      "suggested_key": { "default": "Alt+Shift+3" },
+      "description": "Capture full page (long)"
+    },
+    "capture-landscape": {
+      "suggested_key": { "default": "Alt+Shift+4" },
+      "description": "Capture full page (wide)"
+    }
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -40,6 +60,8 @@
     {
       "matches": [
         "https://shasha.akeel2011.workers.dev/*",
+        "https://shasha1.vercel.app/*",
+        "https://shasha.gulfit.uk/*",
         "http://127.0.0.1:5173/*",
         "http://127.0.0.1:4173/*",
         "http://localhost:5173/*"

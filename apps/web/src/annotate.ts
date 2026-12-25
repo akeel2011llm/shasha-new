@@ -21,6 +21,101 @@ export type AnnotationState = {
   future: Annotation[][];
 };
 
+// Redactions are destructive: they are baked into the private base PNG and
+// never kept as editable layer marks. All other marks can be reloaded and
+// edited later alongside the flattened PNG.
+export type PersistedAnnotation = Exclude<Annotation, { type: 'redact' }>;
+export type AnnotationLayerDocument = {
+  version: 1;
+  width: number;
+  height: number;
+  items: PersistedAnnotation[];
+};
+
+export const MAX_LAYER_BYTES = 262_144;
+export const MAX_LAYER_ITEMS = 2000;
+export const MAX_LAYER_POINTS = 2000;
+const LAYER_TYPES = new Set(['arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step']);
+const LAYER_COLOR = /^#[0-9a-f]{6}$/i;
+
+function isLayerRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function layerFinite(value: unknown, min = -1_000_000, max = 1_000_000): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+function layerInteger(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+function layerPoint(value: unknown): Point | null {
+  if (!isLayerRecord(value) || !layerFinite(value.x) || !layerFinite(value.y)) return null;
+  return { x: value.x, y: value.y };
+}
+function layerOpacity(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  return layerFinite(value, 10, 100) ? value : null;
+}
+
+// Validates an untrusted layer document (for example a value returned by the
+// owner-only RPC) and returns only the fields the editor understands. Returns
+// null when the dimension pair or any mark is invalid.
+export function normalizeLayerDocument(value: unknown, expectedWidth?: number, expectedHeight?: number): AnnotationLayerDocument | null {
+  if (!isLayerRecord(value) || value.version !== 1) return null;
+  if (!layerInteger(value.width, 1, 32_000) || !layerInteger(value.height, 1, 32_000)) return null;
+  if (expectedWidth !== undefined && value.width !== expectedWidth) return null;
+  if (expectedHeight !== undefined && value.height !== expectedHeight) return null;
+  if (!Array.isArray(value.items) || value.items.length > MAX_LAYER_ITEMS) return null;
+  const seen = new Set<string>();
+  const items: PersistedAnnotation[] = [];
+  for (const raw of value.items) {
+    if (!isLayerRecord(raw) || typeof raw.type !== 'string' || !LAYER_TYPES.has(raw.type)) return null;
+    if (typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > 80 || seen.has(raw.id)) return null;
+    seen.add(raw.id);
+    const alpha = layerOpacity(raw.opacity);
+    if (alpha === null || typeof raw.color !== 'string' || !LAYER_COLOR.test(raw.color) || !layerInteger(raw.size, 1, 24)) return null;
+    const base = { id: raw.id, color: raw.color, size: raw.size, ...(alpha === undefined ? {} : { opacity: alpha }) };
+    if (raw.type === 'arrow') {
+      const from = layerPoint(raw.from); const to = layerPoint(raw.to);
+      if (!from || !to) return null;
+      items.push({ ...base, type: 'arrow', from, to });
+    } else if (raw.type === 'rect' || raw.type === 'ellipse') {
+      if (!layerFinite(raw.x) || !layerFinite(raw.y) || !layerFinite(raw.w, 0) || !layerFinite(raw.h, 0)) return null;
+      if (raw.fill !== undefined && typeof raw.fill !== 'boolean') return null;
+      items.push({ ...base, type: raw.type, x: raw.x, y: raw.y, w: raw.w, h: raw.h, ...(raw.fill === undefined ? {} : { fill: raw.fill }) });
+    } else if (raw.type === 'pen' || raw.type === 'highlight') {
+      if (!Array.isArray(raw.points) || raw.points.length < 1 || raw.points.length > MAX_LAYER_POINTS) return null;
+      const points: Point[] = [];
+      for (const candidate of raw.points) {
+        const point = layerPoint(candidate);
+        if (!point) return null;
+        points.push(point);
+      }
+      items.push({ ...base, type: raw.type, points });
+    } else if (raw.type === 'text') {
+      if (!layerFinite(raw.x) || !layerFinite(raw.y) || typeof raw.text !== 'string' || !raw.text.trim() || raw.text.length > 120 || typeof raw.rtl !== 'boolean') return null;
+      items.push({ ...base, type: 'text', x: raw.x, y: raw.y, text: raw.text, rtl: raw.rtl });
+    } else if (raw.type === 'step') {
+      if (!layerFinite(raw.x) || !layerFinite(raw.y) || !layerInteger(raw.number, 1, 100_000)) return null;
+      items.push({ ...base, type: 'step', x: raw.x, y: raw.y, number: raw.number });
+    } else {
+      return null;
+    }
+  }
+  return { version: 1, width: value.width, height: value.height, items };
+}
+
+// Builds the layer document for the given marks. Redactions are excluded
+// because they are already baked into the base PNG. Returns null if a mark
+// cannot be represented safely (for example a malformed imported layer).
+export function buildLayerDocument(items: Annotation[], width: number, height: number): AnnotationLayerDocument | null {
+  const drawable = items.filter((item): item is PersistedAnnotation => item.type !== 'redact');
+  return normalizeLayerDocument({ version: 1, width, height, items: drawable }, width, height);
+}
+
+export function layerDocumentBytes(document: AnnotationLayerDocument): number {
+  return new TextEncoder().encode(JSON.stringify(document)).byteLength;
+}
+
 export const annotationColors = [
   { key: 'red', value: '#e5484d' },
   { key: 'blue', value: '#2563eb' },
@@ -83,6 +178,12 @@ export function rectFromPoints(a: Point, b: Point): { x: number; y: number; w: n
 
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+// Panning follows the pointer: dragging right/down moves the visible image
+// with the pointer, so the scroll offsets decrease by the pointer delta.
+export function panScroll(scrollLeft: number, scrollTop: number, dx: number, dy: number): { left: number; top: number } {
+  return { left: scrollLeft - dx, top: scrollTop - dy };
 }
 
 export const MIN_ANNOTATION_SIZE = 1;
@@ -424,13 +525,19 @@ function applyRedactions(ctx: CanvasRenderingContext2D, source: CanvasImageSourc
   scratch.height = 0;
 }
 
-// Paints the source image, pixelated redactions and all annotations into ctx.
-export function renderAnnotated(ctx: CanvasRenderingContext2D, source: CanvasImageSource, items: Annotation[], width: number, height: number) {
+// Paints the source image with pixelated redactions baked in. This is the
+// private reusable base when marks are kept as editable layers.
+export function renderAnnotatedBase(ctx: CanvasRenderingContext2D, source: CanvasImageSource, items: Annotation[], width: number, height: number) {
   ctx.save();
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(source, 0, 0, width, height);
   ctx.restore();
   applyRedactions(ctx, source, items.filter((item): item is Extract<Annotation, { type: 'redact' }> => item.type === 'redact'), width, height);
+}
+
+// Paints the source image, pixelated redactions and all annotations into ctx.
+export function renderAnnotated(ctx: CanvasRenderingContext2D, source: CanvasImageSource, items: Annotation[], width: number, height: number) {
+  renderAnnotatedBase(ctx, source, items, width, height);
   for (const item of items) drawAnnotation(ctx, item, width, height);
 }
 
@@ -450,14 +557,14 @@ export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   }
 }
 
-export async function exportAnnotatedPng(source: HTMLCanvasElement, items: Annotation[]): Promise<Blob> {
+async function exportCanvasPng(source: HTMLCanvasElement, paint: (context: CanvasRenderingContext2D) => void): Promise<Blob> {
   const canvas = document.createElement('canvas');
   canvas.width = source.width;
   canvas.height = source.height;
   try {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('export-failed');
-    renderAnnotated(context, source, items, source.width, source.height);
+    paint(context);
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(value => value ? resolve(value) : reject(new Error('export-failed')), 'image/png');
     });
@@ -465,4 +572,12 @@ export async function exportAnnotatedPng(source: HTMLCanvasElement, items: Annot
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+export async function exportAnnotatedPng(source: HTMLCanvasElement, items: Annotation[]): Promise<Blob> {
+  return exportCanvasPng(source, context => renderAnnotated(context, source, items, source.width, source.height));
+}
+
+export async function exportAnnotatedBasePng(source: HTMLCanvasElement, items: Annotation[]): Promise<Blob> {
+  return exportCanvasPng(source, context => renderAnnotatedBase(context, source, items, source.width, source.height));
 }

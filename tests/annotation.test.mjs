@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  clampAnnotationSize, commitAnnotation, detectRtl, emptyAnnotationState, nextStepNumber, readableInk, rectFromPoints,
-  redoAnnotation, undoAnnotation,
+  buildLayerDocument, clampAnnotationSize, commitAnnotation, detectRtl, emptyAnnotationState, layerDocumentBytes,
+  nextStepNumber, normalizeLayerDocument, panScroll, readableInk, rectFromPoints, redoAnnotation, undoAnnotation,
 } from '../apps/web/src/annotate.ts';
 
 const arrow = (id) => ({id, type: 'arrow', from: {x: 1, y: 2}, to: {x: 30, y: 40}, color: '#e5484d', size: 2});
@@ -56,4 +56,25 @@ test('annotation size clamps to supported point range', () => {
   assert.equal(clampAnnotationSize(0), 1);
   assert.equal(clampAnnotationSize(99), 24);
   assert.equal(clampAnnotationSize(Number.NaN), 4);
+});
+
+test('space-drag panning follows the pointer in both axes', () => {
+  // Dragging right/down pulls the image with the pointer, decreasing scroll offsets.
+  assert.deepEqual(panScroll(100, 200, 30, 40), {left: 70, top: 160});
+  assert.deepEqual(panScroll(100, 200, -30, -40), {left: 130, top: 240});
+  assert.deepEqual(panScroll(0, 0, 25, -15), {left: -25, top: 15});
+});
+
+test('editable layer documents keep drawable marks and omit baked redactions', () => {
+  const redact = {id: 'x1', type: 'redact', x: 4, y: 5, w: 10, h: 12};
+  const text = {id: 't1', type: 'text', x: 8, y: 9, text: 'ملاحظة', color: '#111827', size: 5, rtl: true, opacity: 80};
+  const doc = buildLayerDocument([arrow('a1'), redact, text], 640, 480);
+  assert.deepEqual(doc, {version: 1, width: 640, height: 480, items: [arrow('a1'), text]});
+  assert.equal(layerDocumentBytes(doc), new TextEncoder().encode(JSON.stringify(doc)).byteLength);
+  // Redactions can never be reintroduced through an untrusted layer document.
+  assert.equal(normalizeLayerDocument({version: 1, width: 640, height: 480, items: [redact]}), null);
+  // Dimension constraints are enforced during round trips.
+  assert.equal(normalizeLayerDocument(doc, 640, 480)?.items.length, 2);
+  assert.equal(normalizeLayerDocument(doc, 641, 480), null);
+  assert.equal(buildLayerDocument([], 640, 480)?.items.length, 0);
 });

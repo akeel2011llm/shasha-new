@@ -1,6 +1,15 @@
 # Shasha | Project status
 
-Updated 24 December 2026.
+Updated 25 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
+
+## 25 December 2026 — layered screenshots, panning, shortcuts and UI pass (local only)
+
+- Added private editable annotation layers and a redacted base PNG alongside the flattened PNG, with owner-only RPC access, layered quota accounting, server-side payload validation, authenticated base downloads, and cleanup for both objects. New SQL migration: `20261225090000_phase2_screenshot_layers.sql`; both `screenshot-upload` and `screenshot-cleanup` need deployment after the migration. No production database or function changes were made in this pass.
+- Space-drag pans the zoomed editor in both axes; drawing does not leave selection handles visible. Screenshot previews receive focus after capture/import/upload. Account has distinct per-device in-app capture shortcuts and shows browser-reported extension shortcuts; when the extension is absent, suggested keys are explicitly labelled as suggestions. Removed the duplicate header workspace navigation. Rebuilt the extension ZIP at `apps/web/public/downloads/shasha-extension.zip`.
+- `npm run typecheck`, `npm test` (52/52) and `npm run build` pass; Vite still reports the non-fatal >500 kB chunk warning. A temporary local headless Edge harness with stubbed network responses (not shipped and **not** proof of real backend behavior) passed 137 browser checks with no console errors. It exercised layered copy/replace/reopen, redaction exclusion, flat saves and fallback, Space pan, selection visibility, shortcut recording/conflicts, mocked extension shortcut announcements, and EN/AR responsive layouts at desktop/tablet/mobile widths. This pass found and fixed stacked-layout header overflow at 768 px.
+- **Rollout blocker:** the current Supabase CLI account receives HTTP 403 for `functions list` on project `leuzlmsduuozdavpujha`; it cannot apply the migration or deploy functions here. Do not ship the layered frontend alone as a complete feature. An older upload function can only save the flattened image and the UI explicitly reports this fallback.
+- **Known risk:** current replace-in-place upload overwrites Storage before metadata finalization. A partial failure can change pixels without a success response; the UI now asks users to refresh before retrying instead of claiming the original is unchanged. Make replacement atomic or recoverable and test with real Storage before release.
+- Still required: owner-authorized migration and function deployment, ordinary-user live authorization/storage/expiry/revocation checks, real-browser extension command/capture and OCR QA, and explicit production release approval. Cloudflare Turnstile hostname allowlisting for `shasha.akeel2011.workers.dev` is not yet confirmed.
 
 ## Phase 2 additions: paper workspace, annotation, scrolling capture, share picker (commit `e11ef53` on branch `phase2/workspace-polish`, pushed; `main` unchanged pending migrations)
 

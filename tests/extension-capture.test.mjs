@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {planCapture, nextDownscale, MAX_FRAMES, MAX_OUTPUT_DIMENSION} from '../apps/extension/src/plan.js';
 import {ALLOWED_ORIGINS, DEFAULT_APP_URL, normalizeAppUrl} from '../apps/extension/src/config.js';
 
@@ -77,4 +78,37 @@ test('PNG downscale steps are bounded and app URL only accepts known Shasha orig
   assert.equal(normalizeAppUrl('javascript:alert(1)'), null);
   assert.equal(normalizeAppUrl(''), null);
   assert.ok(ALLOWED_ORIGINS.includes('https://shasha.akeel2011.workers.dev'));
+  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
+    assert.equal(normalizeAppUrl(`${origin}/some/path`), `${origin}/`);
+  }
+});
+
+test('extension manifest host permissions and content scripts match the allowed origins', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../apps/extension/manifest.json', import.meta.url), 'utf8'));
+  const allowed = ALLOWED_ORIGINS.slice().sort();
+  assert.deepEqual(manifest.host_permissions.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
+  assert.deepEqual(manifest.content_scripts[0].matches.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
+  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
+    assert.ok(manifest.host_permissions.includes(`${origin}/*`));
+    assert.ok(manifest.content_scripts[0].matches.includes(`${origin}/*`));
+  }
+});
+
+test('extension registers one command per capture mode and routes it in the worker', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../apps/extension/manifest.json', import.meta.url), 'utf8'));
+  const background = await readFile(new URL('../apps/extension/background.js', import.meta.url), 'utf8');
+  const expected = {
+    'capture-visible': {mode: 'visible', key: 'Alt+Shift+1'},
+    'capture-area': {mode: 'area', key: 'Alt+Shift+2'},
+    'capture-portrait': {mode: 'portrait', key: 'Alt+Shift+3'},
+    'capture-landscape': {mode: 'landscape', key: 'Alt+Shift+4'},
+  };
+  assert.deepEqual(Object.keys(manifest.commands).sort(), Object.keys(expected).sort());
+  for (const [command, info] of Object.entries(expected)) {
+    assert.equal(manifest.commands[command].suggested_key.default, info.key);
+    assert.ok(manifest.commands[command].description.length > 0);
+    assert.ok(background.includes(`'${command}': '${info.mode}'`), `${command} should map to ${info.mode}`);
+  }
+  assert.ok(background.includes('chrome.commands.onCommand.addListener'));
+  assert.equal(manifest.commands.capture_visible, undefined);
 });

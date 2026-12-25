@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, readAnnotationSaveMode, recipientOptions,
-  retainedUntil, sharedByMe, sharesForItem, summarizeDiff, writeAnnotationSaveMode,
+  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, readAnnotationSaveMode,
+  recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, summarizeDiff,
+  writeAnnotationSaveMode,
 } from '../apps/web/src/library.ts';
 
 const now = Date.UTC(2026, 11, 23, 10, 0, 0);
@@ -80,4 +81,50 @@ test('annotation save mode defaults to copy and rejects unknown stored values', 
   assert.equal(readAnnotationSaveMode(storage), 'copy');
   assert.equal(readAnnotationSaveMode({getItem() { throw new Error('blocked'); }}), 'copy');
   assert.doesNotThrow(() => writeAnnotationSaveMode('copy', {setItem() { throw new Error('blocked'); }}));
+});
+
+test('screenshot upload requests keep flat PNGs raw and send layered saves as multipart', async () => {
+  const itemId = '00000000-0000-4000-8000-000000000001';
+  const flat = new Blob([new Uint8Array([1, 2, 3])], {type: 'image/png'});
+  const raw = screenshotUploadRequest(itemId, flat, null, false);
+  assert.equal(raw.body, flat);
+  assert.equal(raw.headers['Content-Type'], 'application/octet-stream');
+  assert.equal(raw.headers['x-item-id'], itemId);
+  assert.equal(raw.headers['x-replace'], undefined);
+  const replaceRaw = screenshotUploadRequest(itemId, flat, undefined, true);
+  assert.equal(replaceRaw.body, flat);
+  assert.equal(replaceRaw.headers['x-replace'], 'true');
+
+  const base = new Blob([new Uint8Array([4, 5])], {type: 'image/png'});
+  const layers = {version: 1, width: 10, height: 20, items: []};
+  const layered = screenshotUploadRequest(itemId, flat, {base, layers}, true);
+  assert.ok(layered.body instanceof FormData);
+  // The browser must set the multipart boundary itself.
+  assert.equal(layered.headers['Content-Type'], undefined);
+  assert.equal(layered.headers['x-item-id'], itemId);
+  assert.equal(layered.headers['x-replace'], 'true');
+  const imagePart = layered.body.get('image');
+  const basePart = layered.body.get('base');
+  assert.ok(imagePart instanceof Blob);
+  assert.ok(basePart instanceof Blob);
+  assert.equal(imagePart.size, 3);
+  assert.equal(basePart.size, 2);
+  assert.equal(layered.body.get('layers'), JSON.stringify(layers));
+  const uploaded = await new Response(imagePart).arrayBuffer();
+  assert.deepEqual([...new Uint8Array(uploaded)], [1, 2, 3]);
+});
+
+test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
+  for (const status of [400, 404, 415, 503]) {
+    assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), true, `Response ${status}`);
+    assert.equal(isLayeredUnsupportedError({context: {status}}), true, `context ${status}`);
+  }
+  for (const status of [401, 403, 409, 413, 429, 500]) {
+    assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), false, `Response ${status}`);
+  }
+  assert.equal(isLayeredUnsupportedError(null), false);
+  assert.equal(isLayeredUnsupportedError(undefined), false);
+  assert.equal(isLayeredUnsupportedError(new Error('network')), false);
+  assert.equal(isLayeredUnsupportedError({context: {}}), false);
+  assert.equal(isLayeredUnsupportedError({context: {status: '415'}}), false);
 });

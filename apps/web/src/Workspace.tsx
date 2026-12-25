@@ -6,6 +6,7 @@ import { ScreenshotLibrary } from './ScreenshotLibrary';
 import { AccountScreen } from './AccountScreen';
 import { AdminScreen } from './AdminScreen';
 import type { AnnotationSaveMode } from './library';
+import type { CaptureShortcutRequest, CaptureShortcuts, ExtensionCaptureMode } from './shortcuts';
 import { Icon, Notice, StatusPill, type IconName } from './ui';
 
 export type WorkspaceTab = 'clipboard' | 'screenshots' | 'account' | 'admin';
@@ -23,7 +24,7 @@ export function visibleWorkspaceTabs(role: Profile['role']) {
 
 // (guide rail removed by request)
 
-export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, menuOpen, onMenuClose, saveMode, onSaveModeChange, incomingImport, onImportHandled, importError }: {
+export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, menuOpen, onMenuClose, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts, shortcutRequest, onShortcutHandled, incomingImport, onImportHandled, importError }: {
   profile: Profile;
   lang: Language;
   online: boolean;
@@ -35,6 +36,11 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
   onMenuClose: () => void;
   saveMode: AnnotationSaveMode;
   onSaveModeChange: (mode: AnnotationSaveMode) => void;
+  shortcuts: CaptureShortcuts;
+  onShortcutsChange: (shortcuts: CaptureShortcuts) => void;
+  extensionShortcuts: Partial<Record<ExtensionCaptureMode, string>> | null;
+  shortcutRequest: CaptureShortcutRequest | null;
+  onShortcutHandled: () => void;
   incomingImport: Blob | null;
   onImportHandled: () => void;
   importError: CopyKey | null;
@@ -128,12 +134,23 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
                 userId={profile.id}
                 t={t}
                 saveMode={saveMode}
+                shortcuts={shortcuts}
+                shortcutRequest={currentTab === 'screenshots' ? shortcutRequest : null}
+                onShortcutHandled={onShortcutHandled}
                 incomingImport={incomingImport}
                 onImportHandled={onImportHandled}
               />
             )}
             {currentTab === 'account' && (
-              <AccountScreen profile={profile} t={t} saveMode={saveMode} onSaveModeChange={onSaveModeChange} />
+              <AccountScreen
+                profile={profile}
+                t={t}
+                saveMode={saveMode}
+                onSaveModeChange={onSaveModeChange}
+                shortcuts={shortcuts}
+                onShortcutsChange={onShortcutsChange}
+                extensionShortcuts={extensionShortcuts}
+              />
             )}
             {currentTab === 'admin' && profile.role === 'admin' && <AdminScreen lang={lang} self={profile} onInvalid={reload} t={t} />}
           </div>

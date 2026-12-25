@@ -1,4 +1,5 @@
 import type { AccountStatus, Language } from '@shasha/shared';
+import type { AnnotationLayerDocument } from './annotate';
 
 export const DAY_MS = 86_400_000;
 export const LIBRARY_POLL_MS = 15_000;
@@ -72,6 +73,44 @@ export function writeAnnotationSaveMode(
   } catch {
     // Private browsing or full storage: the in-memory setting still applies.
   }
+}
+
+export type LayeredPayload = { base: Blob; layers: AnnotationLayerDocument };
+
+// Build the request for screenshot-upload. Layered saves send multipart data
+// (flattened PNG, private redacted base PNG and layer document JSON) and let the
+// browser set the multipart boundary; flat saves keep the raw PNG body.
+export function screenshotUploadRequest(
+  itemId: string,
+  blob: Blob,
+  layered?: LayeredPayload | null,
+  replace = false,
+): { body: Blob | FormData; headers: Record<string, string> } {
+  const headers: Record<string, string> = { 'x-item-id': itemId };
+  if (replace) headers['x-replace'] = 'true';
+  if (layered) {
+    const form = new FormData();
+    form.append('image', blob, 'image.png');
+    form.append('base', layered.base, 'base.png');
+    form.append('layers', JSON.stringify(layered.layers));
+    return { body: form, headers };
+  }
+  headers['Content-Type'] = 'application/octet-stream';
+  return { body: blob, headers };
+}
+
+// Layered saves need the updated upload function and database migration. An
+// older function rejects multipart before reserving anything (400/404/415),
+// and a missing layered RPC reports 503 before reserving. Only those statuses
+// may be retried once as a flat PNG so annotation work is never lost while the
+// backend update is pending.
+export function isLayeredUnsupportedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const context = (error as { context?: unknown }).context;
+  let status: unknown;
+  if (context instanceof Response) status = context.status;
+  else if (context && typeof context === 'object') status = (context as { status?: unknown }).status;
+  return status === 400 || status === 404 || status === 415 || status === 503;
 }
 
 // The share picker only offers approved accounts that do not already have

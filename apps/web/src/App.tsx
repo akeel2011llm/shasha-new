@@ -5,8 +5,12 @@ import { copy, type CopyKey, type Translator } from './i18n';
 import { configured, supabase } from './auth';
 import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
-import { Workspace, visibleWorkspaceTabs, type WorkspaceTab } from './Workspace';
+import { Workspace, type WorkspaceTab } from './Workspace';
 import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
+import {
+  CAPTURE_SHORTCUT_ACTIONS, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
+  type CaptureShortcutRequest, type CaptureShortcuts, type ExtensionCaptureMode,
+} from './shortcuts';
 
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 type Theme = 'light' | 'dark';
@@ -19,14 +23,20 @@ function initialTheme(): Theme {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-function Header({ t, onLang, session, logout, install, onInstall, nav, menuOpen, onMenu, theme, onTheme }: {
+function isEditableElement(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element || typeof element.tagName !== 'string') return false;
+  return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT' || element.isContentEditable;
+}
+
+function Header({ t, onLang, session, logout, install, onInstall, showMenu, menuOpen, onMenu, theme, onTheme }: {
   t: Translator;
   onLang: () => void;
   session: Session | null;
   logout: () => void;
   install: InstallPrompt | null;
   onInstall: () => void;
-  nav: { tab: WorkspaceTab; onChange: (tab: WorkspaceTab) => void; tabs: ReturnType<typeof visibleWorkspaceTabs> } | null;
+  showMenu: boolean;
   menuOpen: boolean;
   onMenu: () => void;
   theme: Theme;
@@ -34,7 +44,7 @@ function Header({ t, onLang, session, logout, install, onInstall, nav, menuOpen,
 }) {
   return (
     <header className="topbar">
-      {nav && (
+      {showMenu && (
         <button
           type="button"
           className="icon-btn menu-btn"
@@ -46,22 +56,6 @@ function Header({ t, onLang, session, logout, install, onInstall, nav, menuOpen,
         </button>
       )}
       <Brand t={t} />
-      {nav && (
-        <nav className="nav" aria-label={t('navLabel')}>
-          {nav.tabs.map(item => (
-            <button
-              key={item.tab}
-              type="button"
-              className={`nav__item ${nav.tab === item.tab ? 'btn-pop is-active' : ''}`}
-              aria-current={nav.tab === item.tab ? 'page' : undefined}
-              onClick={() => nav.onChange(item.tab)}
-            >
-              <Icon name={item.icon} size={16} />
-              <span>{t(item.label)}</span>
-            </button>
-          ))}
-        </nav>
-      )}
       <div className="top-actions">
         {install && (
           <button type="button" className="btn-ghost btn-sm install-action" onClick={onInstall} aria-label={t('install')}>
@@ -127,11 +121,20 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [saveMode, setSaveMode] = useState<AnnotationSaveMode>(() => readAnnotationSaveMode());
+  const [shortcuts, setShortcuts] = useState<CaptureShortcuts>(() => readCaptureShortcuts());
+  const [extensionShortcuts, setExtensionShortcuts] = useState<Partial<Record<ExtensionCaptureMode, string>> | null>(null);
+  const [shortcutRequest, setShortcutRequest] = useState<CaptureShortcutRequest | null>(null);
   const [pendingImport, setPendingImport] = useState<Blob | null>(null);
   const [importError, setImportError] = useState<CopyKey | null>(null);
   const lastImportAt = useRef(0);
   const previousUser = useRef<string | undefined>(undefined);
   const reload = useCallback(() => setRevision(value => value + 1), []);
+  const changeShortcuts = useCallback((next: CaptureShortcuts) => {
+    setShortcuts(next);
+    writeCaptureShortcuts(next);
+  }, []);
+  const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
+  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -186,7 +189,12 @@ export function App() {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
       const data = event.data as Record<string, unknown> | null;
-      if (!data || data.source !== 'shasha-extension' || data.type !== 'shasha-capture-import') return;
+      if (!data || data.source !== 'shasha-extension') return;
+      if (data.type === 'shasha-extension-shortcuts') {
+        setExtensionShortcuts(readExtensionShortcuts(data.shortcuts));
+        return;
+      }
+      if (data.type !== 'shasha-capture-import') return;
       if (typeof data.dataUrl !== 'string' || !data.dataUrl.startsWith('data:image/png;base64,') || data.dataUrl.length > 8_500_000) return;
       const at = Number(data.at) || 0;
       if (at && at === lastImportAt.current) { post('shasha-import-ack'); return; }
@@ -316,7 +324,29 @@ export function App() {
   useEffect(() => {
     setTab('clipboard');
     setMenuOpen(false);
+    setShortcutRequest(null);
   }, [profile?.id]);
+
+  // Per-device capture shortcuts. They only run while the approved workspace is
+  // open, never while typing in a field and never behind an open dialog.
+  useEffect(() => {
+    if (!canUseWorkspace) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.defaultPrevented || isModifierCode(event.code)) return;
+      if (isEditableElement(event.target)) return;
+      if (document.querySelector('.dialog-backdrop')) return;
+      for (const action of CAPTURE_SHORTCUT_ACTIONS) {
+        if (!matchesShortcut(event, shortcuts[action])) continue;
+        event.preventDefault();
+        setMenuOpen(false);
+        setTab('screenshots');
+        setShortcutRequest({ id: Date.now(), action });
+        return;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canUseWorkspace, shortcuts]);
 
   async function logout() {
     if (!supabase) return;
@@ -326,11 +356,13 @@ export function App() {
       setSession(null);
       setApproved(false);
       setProfile(null);
+      setShortcutRequest(null);
       setError(null);
     } catch {
       setError('signOutError');
       setApproved(false);
       setProfile(null);
+      setShortcutRequest(null);
     }
   }
 
@@ -346,8 +378,6 @@ export function App() {
     writeAnnotationSaveMode(mode);
   }
 
-  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
-  const tabs = canUseWorkspace && profile ? visibleWorkspaceTabs(profile.role) : [];
   const safeTab: WorkspaceTab = tab === 'admin' && profile?.role !== 'admin' ? 'clipboard' : tab;
 
   return (
@@ -360,7 +390,7 @@ export function App() {
         logout={() => void logout()}
         install={install}
         onInstall={installApp}
-        nav={canUseWorkspace ? { tab: safeTab, onChange: (next) => { setTab(next); setMenuOpen(false); }, tabs } : null}
+        showMenu={canUseWorkspace}
         menuOpen={menuOpen}
         onMenu={() => setMenuOpen(open => !open)}
         theme={theme}
@@ -380,6 +410,11 @@ export function App() {
           onMenuClose={() => setMenuOpen(false)}
           saveMode={saveMode}
           onSaveModeChange={changeSaveMode}
+          shortcuts={shortcuts}
+          onShortcutsChange={changeShortcuts}
+          extensionShortcuts={extensionShortcuts}
+          shortcutRequest={shortcutRequest}
+          onShortcutHandled={clearShortcutRequest}
           incomingImport={pendingImport}
           onImportHandled={() => setPendingImport(null)}
           importError={importError}

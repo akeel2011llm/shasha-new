@@ -8,6 +8,36 @@ let capturing = false;
 let status = { state: 'idle', message: '' };
 let lastCaptureAt = 0;
 
+const COMMAND_MODES = {
+  'capture-visible': 'visible',
+  'capture-area': 'area',
+  'capture-portrait': 'portrait',
+  'capture-landscape': 'landscape',
+};
+
+// Browser-owned extension shortcuts (chrome://extensions/shortcuts). A command
+// only runs after the user assigns or keeps its suggested key; captures still
+// require the same explicit trigger as the popup.
+if (chrome.commands && chrome.commands.onCommand) {
+  chrome.commands.onCommand.addListener(command => {
+    const mode = COMMAND_MODES[command];
+    if (mode && !capturing) void startCapture(mode);
+  });
+}
+
+async function shortcutMap() {
+  try {
+    const commands = await chrome.commands.getAll();
+    const shortcuts = {};
+    for (const command of commands) {
+      if (command && COMMAND_MODES[command.name]) shortcuts[COMMAND_MODES[command.name]] = command.shortcut || '';
+    }
+    return shortcuts;
+  } catch {
+    return {};
+  }
+}
+
 function setStatus(next) {
   status = next;
   chrome.runtime.sendMessage({ target: 'popup', type: 'shasha-status', status }).catch(() => {
@@ -45,6 +75,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'shasha-import-ack') {
     // Only forget the pending capture once the page confirms it has the blob.
     chrome.storage.session.remove('pendingImport').then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === 'shasha-extension-shortcuts') {
+    shortcutMap().then(shortcuts => sendResponse({ shortcuts })).catch(() => sendResponse({ shortcuts: {} }));
     return true;
   }
 });

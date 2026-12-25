@@ -14,7 +14,8 @@ Optional desktop companion for capturing long (portrait) or wide (landscape) scr
 2. Click the extension icon and choose **Capture long page** or **Capture wide page**.
 3. Keep the tab visible and active while frames are captured (about 0.8 s per viewport).
 4. Shasha opens in a new tab. Sign in if needed; the capture appears as an unsaved preview where you can annotate, download or save it privately.
-5. The popup's **App address** setting selects the Shasha origin (production Cloudflare URL, or the local dev/preview origins listed in `manifest.json`).
+5. The popup's **App address** setting selects the Shasha origin (production Cloudflare URL, Vercel, future Gulfit domain, or the local dev/preview origins listed in `manifest.json`).
+6. Optional keyboard shortcuts: the extension registers one command per capture mode with suggested keys `Alt+Shift+1` to `Alt+Shift+4`. Change or clear them in your browser's extension shortcut page (`chrome://extensions/shortcuts`); currently assigned keys are shown in Shasha's Account settings. Every shortcut triggers the same explicit capture as its popup button.
 
 ## Limits and known behaviour
 
@@ -23,4 +24,4 @@ Optional desktop companion for capturing long (portrait) or wide (landscape) scr
 - Fixed and sticky elements are hidden after the first frame so repeated headers do not appear down the page. Pages that repaint, animate or lazy-load during capture can show seams.
 - Browser pages (`chrome://`, `edge://`, extension pages, web stores) and PDF viewers cannot be captured.
 - Capture is sequential because the browser limits visible-tab captures to about two per second.
-- The extension has no automated end-to-end browser test in this repository; `tests/extension-capture.test.mjs` covers the pure capture planning and URL rules. Manual unpacked-extension verification is required.
+- The extension has no automated end-to-end browser test in this repository; `tests/extension-capture.test.mjs` covers the pure capture planning, URL rules, manifest origins and command registration. Manual unpacked-extension verification is required (including that each command receives the `activeTab` grant on your browser version).

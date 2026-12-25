@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CopyKey, Translator } from './i18n';
 import {
-  annotateTools, annotationColors, blobToCanvas, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
-  detectRtl, distance, drawAnnotation, drawSelection, emptyAnnotationState, exportAnnotatedPng, hitTestAnnotation, hitTestHandle,
-  MAX_ANNOTATION_SIZE, MIN_ANNOTATION_SIZE, moveAnnotation, nextStepNumber, readableInk, rectFromPoints, redoAnnotation,
+  annotateTools, annotationColors, blobToCanvas, buildLayerDocument, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
+  detectRtl, distance, drawAnnotation, drawSelection, emptyAnnotationState, exportAnnotatedBasePng, exportAnnotatedPng, hitTestAnnotation, hitTestHandle,
+  layerDocumentBytes, MAX_ANNOTATION_SIZE, MAX_LAYER_BYTES, MIN_ANNOTATION_SIZE, moveAnnotation, nextStepNumber, normalizeLayerDocument, panScroll, readableInk, rectFromPoints, redoAnnotation,
   renderAnnotated, resizeAnnotation, undoAnnotation,
-  type AnnotateTool, type Annotation, type AnnotationState, type Point, type SizeChoice,
+  type AnnotateTool, type Annotation, type AnnotationLayerDocument, type AnnotationState, type Point, type SizeChoice,
 } from './annotate';
 import { SCREENSHOT_MAX_BYTES } from './library';
 import { Dialog, Notice } from './ui';
@@ -25,14 +25,40 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.25;
 
-type Drag = { pointerId: number; start: Point; tool: AnnotateTool; points: Point[]; mode?: 'draw' | 'move' | 'resize'; itemId?: string; handle?: import('./annotate').ResizeHandle; origin?: Annotation };
+type Drag = {
+  pointerId: number;
+  start: Point;
+  tool: AnnotateTool;
+  points: Point[];
+  mode?: 'draw' | 'move' | 'resize' | 'pan';
+  itemId?: string;
+  handle?: import('./annotate').ResizeHandle;
+  origin?: Annotation;
+  startScrollLeft?: number;
+  startScrollTop?: number;
+};
 const DRAG_TOOLS: AnnotateTool[] = ['arrow', 'rect', 'ellipse', 'redact', 'pen', 'highlight'];
 
-export type AnnotationResult = { blob: Blob; width: number; height: number };
+export type AnnotationResult = {
+  blob: Blob;
+  width: number;
+  height: number;
+  // Present when editable layers should be stored beside the flattened PNG.
+  // `base` already has redactions baked in; `layers` never contains redactions.
+  base?: Blob;
+  layers?: AnnotationLayerDocument;
+};
 
-export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel, onApply, t }: {
+function isEditableTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element || typeof element.tagName !== 'string') return false;
+  return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT' || element.isContentEditable;
+}
+
+export function AnnotationEditor({ open, source, initialLayers, applyLabel, applyHint, onCancel, onApply, t }: {
   open: boolean;
   source: Blob | null;
+  initialLayers?: AnnotationLayerDocument | null;
   applyLabel: CopyKey;
   applyHint: CopyKey;
   onCancel: () => void;
@@ -42,7 +68,12 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const [image, setImage] = useState<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  const layeredRef = useRef(false);
+  const spaceHeldRef = useRef(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
   const [state, setState] = useState<AnnotationState>(emptyAnnotationState);
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [tool, setTool] = useState<AnnotateTool>('arrow');
@@ -60,10 +91,14 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   const [ocrStatus, setOcrStatus] = useState('');
   const textInput = useRef<HTMLInputElement>(null);
 
-  // Load the source image whenever the editor opens with a new image.
+  // Load the source image whenever the editor opens with a new image. When
+  // editable layers are supplied, `source` is the private redacted base PNG
+  // and the layer marks are restored over it.
   useEffect(() => {
     let cancelled = false;
-    setState(emptyAnnotationState());
+    const restored = initialLayers ? normalizeLayerDocument(initialLayers) : null;
+    layeredRef.current = !!restored;
+    setState(restored ? { items: restored.items, past: [], future: [] } : emptyAnnotationState());
     setDraft(null);
     setError(null);
     setApplying(false);
@@ -74,6 +109,9 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     setFillShape(false);
     setOpacity(DEFAULT_ANNOTATION_OPACITY);
     setSelectedId(null);
+    setPanning(false);
+    spaceHeldRef.current = false;
+    setSpaceHeld(false);
     dragRef.current = null;
     if (!open || !source) {
       if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
@@ -84,6 +122,17 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     setImage(null);
     void blobToCanvas(source).then(canvas => {
       if (cancelled) { canvas.width = 0; canvas.height = 0; return; }
+      if (restored && (restored.width !== canvas.width || restored.height !== canvas.height)) {
+        // A mismatched layer document can never be applied to this saved image.
+        // Refuse to edit instead of silently treating the private base as flat,
+        // which could drop the saved editable marks.
+        layeredRef.current = false;
+        setState(emptyAnnotationState());
+        canvas.width = 0;
+        canvas.height = 0;
+        setError('imageInvalid');
+        return;
+      }
       if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
       imageRef.current = canvas;
       setImage(canvas);
@@ -93,7 +142,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     return () => {
       cancelled = true;
     };
-  }, [open, source]);
+  }, [open, source, initialLayers]);
 
   useEffect(() => () => {
     if (imageRef.current) { imageRef.current.width = 0; imageRef.current.height = 0; }
@@ -109,12 +158,14 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     if (!context) return;
     renderAnnotated(context, image, state.items, image.width, image.height);
     if (draft) drawAnnotation(context, draft, image.width, image.height, draft.type === 'redact');
-    const selected = selectedId ? state.items.find(item => item.id === selectedId) : null;
+    // Selection bounds and handles belong to the Select tool only. Drawing
+    // tools never paint selection chrome over the screenshot.
+    const selected = tool === 'select' && selectedId ? state.items.find(item => item.id === selectedId) : null;
     if (selected) drawSelection(context, selected, image.width, image.height);
-  }, [open, image, state.items, draft, selectedId]);
+  }, [open, image, state.items, draft, selectedId, tool]);
 
-  const undo = useCallback(() => { setState(undoAnnotation); setError(null); }, []);
-  const redo = useCallback(() => { setState(redoAnnotation); setError(null); }, []);
+  const undo = useCallback(() => { setState(undoAnnotation); setSelectedId(null); setError(null); }, []);
+  const redo = useCallback(() => { setState(redoAnnotation); setSelectedId(null); setError(null); }, []);
 
   function patchSelected(patch: { color?: string; size?: number; fill?: boolean; opacity?: number }) {
     if (!selectedId) return;
@@ -137,8 +188,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (isEditableTarget(event.target)) return;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); return; }
       if ((event.ctrlKey || event.metaKey) && (key === 'y' || (key === 'z' && event.shiftKey))) { event.preventDefault(); redo(); return; }
@@ -156,6 +206,46 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, redo, undo, selectedId]);
+
+  // Hold Space and drag anywhere on the screenshot to pan the zoomed view.
+  // Space is only intercepted while the editor is open and never inside form
+  // fields or editable content.
+  useEffect(() => {
+    if (!open) return;
+    const isSpace = (event: KeyboardEvent) => event.code === 'Space' || event.key === ' ';
+    const down = (event: KeyboardEvent) => {
+      if (!isSpace(event) || event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) return;
+      event.preventDefault();
+      if (spaceHeldRef.current) return;
+      spaceHeldRef.current = true;
+      setSpaceHeld(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (!isSpace(event) || isEditableTarget(event.target)) return;
+      event.preventDefault();
+      if (!spaceHeldRef.current) return;
+      spaceHeldRef.current = false;
+      setSpaceHeld(false);
+    };
+    const blur = () => {
+      if (spaceHeldRef.current) {
+        spaceHeldRef.current = false;
+        setSpaceHeld(false);
+      }
+      if (dragRef.current?.mode === 'pan') {
+        dragRef.current = null;
+        setPanning(false);
+      }
+    };
+    document.addEventListener('keydown', down);
+    document.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      document.removeEventListener('keydown', down);
+      document.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [open]);
 
   function pointFromEvent(event: ReactPointerEvent<HTMLCanvasElement>): Point {
     const canvas = canvasRef.current!;
@@ -182,7 +272,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!image || applying || event.button !== 0) return;
+    if (!image || applying || event.button !== 0 || spaceHeldRef.current) return;
     event.preventDefault();
     setError(null);
     const point = pointFromEvent(event);
@@ -219,14 +309,14 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
       }
       const id = crypto.randomUUID();
       setState(current => commitAnnotation(current, { id, type: 'text', x: point.x, y: point.y, text: label, color, size, rtl: detectRtl(label), opacity }));
-      setSelectedId(id);
+      setSelectedId(null);
       setText('');
       return;
     }
     if (tool === 'step') {
       const id = crypto.randomUUID();
       setState(current => commitAnnotation(current, { id, type: 'step', x: point.x, y: point.y, number: nextStepNumber(current.items), color, size, opacity }));
-      setSelectedId(id);
+      setSelectedId(null);
       return;
     }
     if (!DRAG_TOOLS.includes(tool)) return;
@@ -299,8 +389,49 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
     if (valid) {
       const id = crypto.randomUUID();
       setState(current => commitAnnotation(current, { ...annotation, id } as Annotation));
-      setSelectedId(id);
+      // Only the Select tool shows selection bounds and handles.
+      setSelectedId(null);
     }
+  }
+
+  function onStagePointerDownCapture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!image || applying || !spaceHeldRef.current || event.button !== 0) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setError(null);
+    dragRef.current = {
+      pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY }, tool, points: [], mode: 'pan',
+      startScrollLeft: stage.scrollLeft, startScrollTop: stage.scrollTop,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer capture can be unavailable. */ }
+    setPanning(true);
+  }
+
+  function onStagePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.mode !== 'pan' || drag.pointerId !== event.pointerId) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const next = panScroll(
+      drag.startScrollLeft ?? 0,
+      drag.startScrollTop ?? 0,
+      event.clientX - drag.start.x,
+      event.clientY - drag.start.y,
+    );
+    stage.scrollLeft = next.left;
+    stage.scrollTop = next.top;
+  }
+
+  function endPan(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.mode !== 'pan' || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* Pointer capture can be unavailable. */ }
+    setPanning(false);
   }
 
   const hint = error ? t(error) : null;
@@ -315,7 +446,28 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
       const blob = await exportAnnotatedPng(image, state.items);
       if (blob.size > SCREENSHOT_MAX_BYTES) {
         setError('annotatedTooLarge');
-        setApplying(false);
+        return;
+      }
+      // Keep editable layers beside the flattened PNG whenever the image is
+      // already layered or has drawable marks. Redactions are baked into the
+      // private base PNG and never stored as editable layer marks.
+      const hasDrawableMarks = state.items.some(item => item.type !== 'redact');
+      if (layeredRef.current || hasDrawableMarks) {
+        const layers = buildLayerDocument(state.items, image.width, image.height);
+        if (!layers) {
+          setError('annotateExportError');
+          return;
+        }
+        if (layerDocumentBytes(layers) > MAX_LAYER_BYTES) {
+          setError('layersTooLarge');
+          return;
+        }
+        const base = await exportAnnotatedBasePng(image, state.items);
+        if (base.size > SCREENSHOT_MAX_BYTES) {
+          setError('annotatedTooLarge');
+          return;
+        }
+        await onApply({ blob, width: image.width, height: image.height, base, layers });
         return;
       }
       await onApply({ blob, width: image.width, height: image.height });
@@ -381,7 +533,7 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
                 type="button"
                 className={`tool-button ${tool === item ? 'active' : ''}`}
                 aria-pressed={tool === item}
-                onClick={() => { setTool(item); setError(null); }}
+                onClick={() => { setTool(item); setSelectedId(null); setError(null); }}
                 disabled={toolbarBusy}
                 title={t(toolLabels[item])}
               >
@@ -509,9 +661,17 @@ export function AnnotationEditor({ open, source, applyLabel, applyHint, onCancel
           <button type="button" className="button ghost small zoom-readout" onClick={() => setZoom(1)} disabled={!image} title={t('zoomReset')}>{Math.round(zoom * 100)}%</button>
           <button type="button" className="button ghost small" onClick={() => setZoom(z => Math.min(MAX_ZOOM, +(z + ZOOM_STEP).toFixed(2)))} disabled={!image || zoom >= MAX_ZOOM} aria-label={t('zoomIn')}>+</button>
           <button type="button" className="button ghost small" onClick={() => setZoom(1)} disabled={!image || zoom === 1}>{t('zoomFit')}</button>
+          <span className="field-hint annotator-pan-hint">{t('panHint')}</span>
         </div>
 
-        <div className="annotator-stage">
+        <div
+          ref={stageRef}
+          className={`annotator-stage${spaceHeld ? ' is-space-held' : ''}${panning ? ' is-panning' : ''}`}
+          onPointerDownCapture={onStagePointerDownCapture}
+          onPointerMove={onStagePointerMove}
+          onPointerUp={endPan}
+          onPointerCancel={endPan}
+        >
           {image ? (
             <div className="annotator-canvas-wrap">
               <canvas

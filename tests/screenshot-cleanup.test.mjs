@@ -13,4 +13,15 @@ test('cleanup does not discard metadata after storage failure and skips changed 
  assert.equal(await cleanupBatch([{...item,status:'deleting'}],{claim:async()=>{throw Error('unneeded')},remove:async()=>{removed++},finish:async()=>{finished++}}),true);
  assert.equal(removed,2);assert.equal(finished,1);
 });
-
+test('cleanup removes the private base object of layered screenshots before metadata',async()=>{
+ const removed=[];let finished=0;
+ const layered={...item,status:'deleting',base_bytes:456};
+ assert.equal(await cleanupBatch([layered],{claim:async()=>false,remove:async path=>{removed.push(path)},finish:async()=>{finished++}}),true);
+ assert.deepEqual(removed,[layered.object_path,`${layered.object_path}/base`]);
+ assert.equal(finished,1);
+ // If base removal fails, metadata stays for a later retry.
+ const partial=[];
+ assert.equal(await cleanupBatch([layered],{claim:async()=>false,remove:async path=>{partial.push(path);if(partial.length===2)throw Error('base failed')},finish:async()=>{finished++}}),false);
+ assert.deepEqual(partial,[layered.object_path,`${layered.object_path}/base`]);
+ assert.equal(finished,1);
+});

@@ -4,6 +4,18 @@
   let acked = false;
   let delivering = false;
 
+  async function publishShortcuts() {
+    try {
+      const response = await chrome.runtime.sendMessage({ target: 'background', type: 'shasha-extension-shortcuts' });
+      const shortcuts = response && response.shortcuts;
+      if (shortcuts && typeof shortcuts === 'object') {
+        window.postMessage({ source: 'shasha-extension', type: 'shasha-extension-shortcuts', shortcuts }, window.location.origin);
+      }
+    } catch {
+      // Older extension builds or a reloaded worker may not expose shortcuts.
+    }
+  }
+
   async function deliver() {
     if (acked || delivering) return;
     delivering = true;
@@ -36,6 +48,7 @@
     const data = event.data;
     if (!data || data.source !== 'shasha-app') return;
     if (data.type === 'shasha-ready') {
+      void publishShortcuts();
       void deliver();
       try {
         const mode = window.localStorage.getItem('shasha-extension-scroll-mode');
@@ -52,7 +65,9 @@
     }
   });
 
+  void publishShortcuts();
   void deliver();
   window.setTimeout(() => void deliver(), 800);
   window.setTimeout(() => void deliver(), 2400);
+  window.setTimeout(() => void publishShortcuts(), 1500);
 })();

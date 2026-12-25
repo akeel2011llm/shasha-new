@@ -249,10 +249,6 @@ html[dir="rtl"] .eyebrow { letter-spacing: 0; }
 .brand-copy strong span { color: var(--blue); }
 .brand-copy small { margin-top: 4px; color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 
-.nav { display: flex; align-items: center; gap: 8px; margin-inline-start: clamp(10px, 3vw, 44px); min-width: 0; }
-.nav__item { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border: 1.5px solid transparent; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
-.nav__item:hover { background: rgb(0 0 0 / .045); }
-.nav__item.is-active { padding: 0 13px; color: var(--ink); }
 .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-inline-start: auto; }
 
 .icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1.3px solid var(--line-strong); border-radius: 9px; background: color-mix(in srgb, var(--field) 70%, transparent); color: var(--ink); transition: background-color .15s, border-color .15s; }
@@ -653,6 +649,22 @@ textarea { resize: vertical; line-height: 1.65; }
 .save-mode-option span { min-width: 0; }
 .save-mode-option strong { display: block; font-size: 12.5px; font-weight: 700; }
 .save-mode-option small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+.shortcut-rows { display: grid; gap: 8px; margin: 10px 0; }
+.shortcut-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--field); transition: border-color .15s, box-shadow .15s; }
+.shortcut-row.is-listening { border-color: var(--blue); box-shadow: 0 0 0 2px rgb(37 99 235 / .14); }
+.shortcut-copy { flex: 1 1 180px; min-width: 0; }
+.shortcut-copy strong { display: block; font-size: 12.5px; }
+.shortcut-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.shortcut-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shortcut-recorder { min-width: 132px; min-height: 32px; padding: 5px 10px; border: 1.3px solid var(--line-strong); border-radius: 8px; background: var(--card); color: var(--ink); font: 700 11.5px "JetBrains Mono", ui-monospace, monospace; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.shortcut-recorder:hover { border-color: var(--ink-2); }
+.shortcut-recorder.is-listening { border-color: var(--blue); background: var(--accent-soft); color: var(--ink); }
+.extension-shortcut-list { list-style: none; margin: 8px 0 10px; padding: 0; display: grid; gap: 6px; }
+.extension-shortcut-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; background: var(--field); font-size: 12px; }
+.extension-shortcut-list kbd { padding: 2px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--card); font: 600 11px "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
+.extension-shortcut-suggestion { color: var(--muted); font-size: 11px; }
+.field-hint code { font: 600 11px "JetBrains Mono", ui-monospace, monospace; }
+.shortcut-badge { margin-inline-start: 2px; padding: 2px 5px; border: 1px solid currentColor; border-radius: 5px; font: 600 9.5px/1.2 "JetBrains Mono", ui-monospace, monospace; opacity: .72; background: transparent; white-space: nowrap; }
 
 /* ==========================================================================
    Annotation editor
@@ -687,13 +699,19 @@ textarea { resize: vertical; line-height: 1.65; }
 .size-number { width: 58px; min-height: 30px; padding: 4px 6px; border: 1.3px solid var(--line-strong); border-radius: 8px; background: var(--field); color: var(--ink); font: 700 12px "JetBrains Mono", ui-monospace, monospace; text-align: center; }
 .size-unit { font-size: 10px; font-weight: 700; color: var(--ink-3); letter-spacing: .04em; }
 .annotator-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.annotator-pan-hint { margin-inline-start: auto; }
 .zoom-readout { min-width: 56px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; }
 .annotator-stage { display: grid; place-items: start; min-height: 160px; max-height: 50dvh; overflow: auto; padding: 8px; border: 1.3px solid var(--line-strong); border-radius: 10px; background-color: var(--card-2); background-image: linear-gradient(45deg, var(--line-soft) 25%, transparent 25%, transparent 75%, var(--line-soft) 75%), linear-gradient(45deg, var(--line-soft) 25%, transparent 25%, transparent 75%, var(--line-soft) 75%); background-size: 18px 18px; background-position: 0 0, 9px 9px; }
+.annotator-stage.is-space-held { cursor: grab; user-select: none; }
+.annotator-stage.is-panning { cursor: grabbing; user-select: none; }
 .annotator-canvas-wrap { display: inline-block; margin: auto; }
 .annotator-canvas { display: block; width: auto; height: auto; max-width: none; max-height: none; border: 1px solid var(--ink-2); background: #fff; touch-action: none; cursor: crosshair; }
 .annotator-canvas.tool-pen, .annotator-canvas.tool-highlight { cursor: crosshair; }
 .annotator-canvas.tool-text, .annotator-canvas.tool-step { cursor: copy; }
 .annotator-canvas.tool-select { cursor: default; }
+.annotator-stage.is-space-held .annotator-canvas,
+.annotator-stage.is-panning .annotator-canvas { cursor: grab; }
+.annotator-stage.is-panning .annotator-canvas { cursor: grabbing; }
 .annotator-loading { display: flex; align-items: center; gap: 9px; padding: 48px 16px; color: var(--muted); font-size: 12px; }
 .annotator-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px 14px; }
 .ocr-result { display: grid; gap: 8px; padding: 10px 12px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--card-2); margin-top: 8px; }
@@ -748,7 +766,6 @@ textarea { resize: vertical; line-height: 1.65; }
 :root[data-layout="mobile"] .guide { flex: 0 0 auto; }
 :root:not([data-layout="desktop"]) .guide__content { flex: 0 0 auto; overflow: visible; }
 :root:not([data-layout="desktop"]) .menu-btn { display: inline-grid; }
-:root:not([data-layout="desktop"]) .nav { display: none; }
 :root:not([data-layout="desktop"]) .sidebar-close-wrap { display: inline-flex; }
 :root:not([data-layout="desktop"]) .sidebar-close { display: inline-grid; width: 30px; height: 30px; }
 :root:not([data-layout="desktop"]) .sidebar {
@@ -768,6 +785,10 @@ textarea { resize: vertical; line-height: 1.65; }
 :root:not([data-layout="desktop"]) .auth-panel { padding: 30px 28px 32px; }
 :root:not([data-layout="desktop"]) .auth-content { max-width: 430px; }
 :root:not([data-layout="desktop"]) .account-grid { grid-template-columns: 1fr; }
+/* Give header action rows their own line in the stacked layout so the sheet
+   title never squeezes into a narrow column or pushes buttons off-screen. */
+:root[data-layout="stack"] .view-head { flex-direction: column; align-items: stretch; gap: 12px; }
+:root[data-layout="stack"] .head-actions { justify-content: flex-start; flex-shrink: 1; }
 
 /* MOBILE: single column, compact top bar, full-width sheets. */
 :root[data-layout="mobile"] .topbar { padding-inline: 10px 8px; gap: 7px; }

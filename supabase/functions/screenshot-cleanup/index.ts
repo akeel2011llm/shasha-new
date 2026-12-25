@@ -5,7 +5,7 @@ Deno.serve(withSupabase({auth:'secret'},async(req,ctx)=>{
  if(req.method!=='POST')return new Response('Method not allowed',{status:405});
  const admin=ctx.supabaseAdmin;
  const now=new Date(),pendingBefore=new Date(now.getTime()-30*60*1000).toISOString();
- const candidates=await admin.from('screenshot_items').select('id,object_path,status,created_at,expires_at')
+ const candidates=await admin.from('screenshot_items').select('id,object_path,status,created_at,expires_at,base_bytes')
    .or(`status.eq.deleting,and(status.eq.pending,created_at.lt.${pendingBefore}),and(status.eq.active,expires_at.lte.${now.toISOString()})`)
    .limit(20);
  if(candidates.error)return new Response('Cleanup unavailable',{status:503});
