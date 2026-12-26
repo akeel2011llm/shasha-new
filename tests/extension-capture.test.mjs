@@ -73,15 +73,15 @@ test('PNG downscale steps are bounded and app URL only accepts known Shasha orig
   assert.equal(nextDownscale(1), 0.85);
   assert.equal(nextDownscale(0.36), 0.35);
   assert.equal(nextDownscale(0.35), null);
-  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha.akeel2011.workers.dev/');
+  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha1.vercel.app/');
+  assert.equal(normalizeAppUrl('https://shasha.akeel2011.workers.dev/'), null);
+  assert.equal(normalizeAppUrl('https://shasha.akeel2011llm.workers.dev/'), null);
+  assert.equal(normalizeAppUrl('https://shasha.gulfit.uk/'), null);
   assert.equal(normalizeAppUrl('http://127.0.0.1:5173/library?x=1'), 'http://127.0.0.1:5173/');
   assert.equal(normalizeAppUrl('https://evil.example/'), null);
   assert.equal(normalizeAppUrl('javascript:alert(1)'), null);
   assert.equal(normalizeAppUrl(''), null);
-  assert.ok(ALLOWED_ORIGINS.includes('https://shasha.akeel2011.workers.dev'));
-  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
-    assert.equal(normalizeAppUrl(`${origin}/some/path`), `${origin}/`);
-  }
+  assert.equal(normalizeAppUrl('https://shasha1.vercel.app/some/path'), DEFAULT_APP_URL);
 });
 
 test('extension manifest host permissions and content scripts match the allowed origins', async () => {
@@ -89,10 +89,7 @@ test('extension manifest host permissions and content scripts match the allowed 
   const allowed = ALLOWED_ORIGINS.slice().sort();
   assert.deepEqual(manifest.host_permissions.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
   assert.deepEqual(manifest.content_scripts[0].matches.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
-  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
-    assert.ok(manifest.host_permissions.includes(`${origin}/*`));
-    assert.ok(manifest.content_scripts[0].matches.includes(`${origin}/*`));
-  }
+  assert.deepEqual(allowed.filter(origin => origin.startsWith('https:')), ['https://shasha1.vercel.app']);
 });
 
 test('extension registers one command per capture mode and routes it in the worker', async () => {

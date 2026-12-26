@@ -24,7 +24,7 @@ Agreed requirements, recommended tools and implementation plan. 20 December 2026
 | Windows | Electron + Electron Forge (established capture/clipboard APIs; shares React code, but larger installer than Tauri) |
 | Chrome | Manifest V3, Vite, minimal permissions |
 | Backend | New Supabase: Auth, PostgreSQL/RLS, private Storage, Realtime, Edge Functions, Cron |
-| Hosting | Cloudflare Pages (static); GitHub Actions for CI. Vercel alternative only when plan terms permit usage |
+| Hosting | Vercel at `https://shasha1.vercel.app/` is the sole public app URL until `shasha.gulfit.uk` is configured. Managed legacy hosts redirect to the current URL. |
 | Security | Turnstile, secure OTP/OAuth, rate limits, custom SMTP |
 | Editor/OCR | Canvas API, evaluate Fabric.js; Tesseract.js local web worker (eng/ara), no paid OCR API |
 | Encryption | Evaluate established libsodium/Web Crypto primitives; review key protocol before release |

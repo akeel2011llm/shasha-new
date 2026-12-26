@@ -2,6 +2,11 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — canonical Vercel URL
+
+- `https://shasha1.vercel.app/` is the official public URL and serves build `dfbd27dc` from `release/canonical-vercel`. The public ZIP is extension `0.1.4`, targeting Vercel and showing its version in Chrome. This review branch targets the same host; its auto-save and clipboard features remain in review.
+- The managed `shasha.akeel2011.workers.dev` Worker now redirects to Vercel. The older `shasha.akeel2011llm.workers.dev` copy still serves an old build and is outside the connected Cloudflare account. `shasha.gulfit.uk` has not been configured.
+
 ## 26 December 2026 — build indicators (local review)
 
 - The web header shows the build revision before and after sign-in. Open the indicator to see the branch and the PR number if the hosting provider supplies one. The extension popup displays its installed manifest version. Rebuilt the local extension ZIP as `0.1.2` on `phase4/extension-autosave-clipboard`; no public deployment.

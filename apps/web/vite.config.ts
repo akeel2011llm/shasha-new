@@ -16,8 +16,9 @@ function git(...args: string[]) {
 
 export default defineConfig((): UserConfig => {
   const env = process.env;
-  const revision = env.VERCEL_GIT_COMMIT_SHA || env.CF_PAGES_COMMIT_SHA || env.GITHUB_SHA || git('rev-parse', 'HEAD');
-  const ref = env.VERCEL_GIT_COMMIT_REF || env.CF_PAGES_BRANCH || env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME
+  const revision = env.SHASHA_BUILD_REVISION || env.VERCEL_GIT_COMMIT_SHA || env.CF_PAGES_COMMIT_SHA || env.GITHUB_SHA
+    || git('rev-parse', 'HEAD');
+  const ref = env.SHASHA_BUILD_REF || env.VERCEL_GIT_COMMIT_REF || env.CF_PAGES_BRANCH || env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME
     || git('branch', '--show-current');
   const pullRequest = env.VERCEL_GIT_PULL_REQUEST_ID || '';
   const dirty = !!git('status', '--porcelain', '--untracked-files=no');
