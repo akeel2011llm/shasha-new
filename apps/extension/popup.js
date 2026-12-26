@@ -13,10 +13,11 @@ const buttons = [visibleButton, areaButton, portraitButton, landscapeButton];
 const shortcutFields = [...document.querySelectorAll('[data-command]')];
 const arabic = (chrome.i18n?.getUILanguage?.() || navigator.language).toLowerCase().startsWith('ar');
 const tr = (english, translated) => arabic ? translated : english;
+document.getElementById('extension-version').textContent = ` · v${chrome.runtime.getManifest().version}`;
 if (arabic) {
   document.documentElement.lang = 'ar';
   document.documentElement.dir = 'rtl';
-  document.querySelector('.popup__head span').textContent = 'التقاط الصفحات';
+  document.getElementById('popup-title').textContent = 'التقاط الصفحات';
   document.querySelector('.popup__intro').textContent = 'التقط صفحة واحفظها تلقائياً في حساب شاشة المعتمد. عند فشل الحفظ تبقى معاينة غير محفوظة لإعادة المحاولة.';
   [visibleButton, areaButton, portraitButton, landscapeButton].forEach((button, index) => {
     button.lastChild.textContent = [' التقاط المنطقة الظاهرة', ' تحديد منطقة في التبويب', ' التقاط الصفحة كاملة (طويلة)', ' التقاط الصفحة كاملة (عريضة)'][index];
