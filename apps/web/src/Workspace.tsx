@@ -7,6 +7,7 @@ import { AccountScreen } from './AccountScreen';
 import { AdminScreen } from './AdminScreen';
 import type { AnnotationSaveMode } from './library';
 import type { CaptureShortcutRequest, CaptureShortcuts, ExtensionCaptureMode } from './shortcuts';
+import type { DesktopStatus } from './desktop';
 import { Icon, Notice, StatusPill, type IconName } from './ui';
 
 export type WorkspaceTab = 'clipboard' | 'screenshots' | 'account' | 'admin';
@@ -24,7 +25,7 @@ export function visibleWorkspaceTabs(role: Profile['role']) {
 
 // (guide rail removed by request)
 
-export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, menuOpen, onMenuClose, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts, shortcutRequest, onShortcutHandled, incomingImport, onImportHandled, importError }: {
+export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, menuOpen, onMenuClose, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts, desktopStatus, clipboardResult, onDesktopCapture, onDesktopClipboard, shortcutRequest, onShortcutHandled, incomingImport, onImportHandled, importError }: {
   profile: Profile;
   lang: Language;
   online: boolean;
@@ -39,6 +40,10 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
   shortcuts: CaptureShortcuts;
   onShortcutsChange: (shortcuts: CaptureShortcuts) => void;
   extensionShortcuts: Partial<Record<ExtensionCaptureMode, string>> | null;
+  desktopStatus: DesktopStatus | null;
+  clipboardResult: 'saved' | 'error' | null;
+  onDesktopCapture: (enabled: boolean) => Promise<void>;
+  onDesktopClipboard: (enabled: boolean) => Promise<void>;
   shortcutRequest: CaptureShortcutRequest | null;
   onShortcutHandled: () => void;
   incomingImport: Blob | null;
@@ -149,7 +154,11 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
                 onSaveModeChange={onSaveModeChange}
                 shortcuts={shortcuts}
                 onShortcutsChange={onShortcutsChange}
-                extensionShortcuts={extensionShortcuts}
+                  extensionShortcuts={extensionShortcuts}
+                  desktopStatus={desktopStatus}
+                  clipboardResult={clipboardResult}
+                  onDesktopCapture={onDesktopCapture}
+                  onDesktopClipboard={onDesktopClipboard}
               />
             )}
             {currentTab === 'admin' && profile.role === 'admin' && <AdminScreen lang={lang} self={profile} onInvalid={reload} t={t} />}

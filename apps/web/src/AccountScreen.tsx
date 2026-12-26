@@ -8,6 +8,7 @@ import {
   sameShortcut, shortcutConflict, type CaptureShortcuts, type CaptureShortcutAction, type ExtensionCaptureMode,
 } from './shortcuts';
 import { Icon, StatusPill } from './ui';
+import { desktop, type DesktopStatus } from './desktop';
 
 type ScrollCaptureMode = 'auto' | 'manual';
 function readScrollCaptureMode(): ScrollCaptureMode {
@@ -25,7 +26,7 @@ const extensionRows: { mode: ExtensionCaptureMode; label: CopyKey }[] = [
   { mode: 'landscape', label: 'shortcutExtLandscape' },
 ];
 
-export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts }: {
+export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcuts, onShortcutsChange, extensionShortcuts, desktopStatus, clipboardResult, onDesktopCapture, onDesktopClipboard }: {
   profile: Profile;
   t: Translator;
   saveMode: AnnotationSaveMode;
@@ -33,6 +34,10 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
   shortcuts: CaptureShortcuts;
   onShortcutsChange: (shortcuts: CaptureShortcuts) => void;
   extensionShortcuts: Partial<Record<ExtensionCaptureMode, string>> | null;
+  desktopStatus: DesktopStatus | null;
+  clipboardResult: 'saved' | 'error' | null;
+  onDesktopCapture: (enabled: boolean) => Promise<void>;
+  onDesktopClipboard: (enabled: boolean) => Promise<void>;
 }) {
   const [scrollMode, setScrollMode] = useState<ScrollCaptureMode>(readScrollCaptureMode);
   const [savedMode, setSavedMode] = useState<AnnotationSaveMode | null>(null);
@@ -237,6 +242,30 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
             })}
           </div>
           <p className="field-hint">{t('shortcutHint')}</p>
+          {desktop && (
+            <section className="desktop-controls" aria-labelledby="desktop-controls-heading">
+              <div className="panel-divider" />
+              <h2 id="desktop-controls-heading">{t('desktopControlsTitle')}</h2>
+              <p className="field-hint">{t('desktopControlsHint')}</p>
+              <label className="layer-save-choice">
+                <input type="checkbox" checked={desktopStatus?.capture ?? false}
+                  onChange={event => void onDesktopCapture(event.target.checked)} />
+                <span>{t('desktopCaptureToggle', { shortcut: formatShortcut(shortcuts.capture) })}</span>
+              </label>
+              <label className="layer-save-choice">
+                <input type="checkbox" checked={desktopStatus?.clipboard ?? false}
+                  onChange={event => void onDesktopClipboard(event.target.checked)} />
+                <span>{t('desktopClipboardToggle')}</span>
+              </label>
+              <p className="field-hint">{t('desktopClipboardWarning')}</p>
+              <p className="field-hint" role="status" aria-live="polite">
+                {desktopStatus?.error ? t('desktopActionError')
+                  : clipboardResult === 'saved' ? t('desktopClipboardSaved')
+                    : clipboardResult === 'error' ? t('desktopClipboardError')
+                      : t('desktopOffByDefault')}
+              </p>
+            </section>
+          )}
           {shortcutMessage && (
             <p className={`field-hint${shortcutMessage.kind === 'error' ? ' field-error' : ''}`} role="status" aria-live="polite">
               {shortcutMessage.kind === 'saved' ? t('shortcutSaved') : t(shortcutMessage.key)}

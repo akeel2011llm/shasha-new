@@ -1,0 +1,24 @@
+{
+  "name": "@shasha/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shasha Windows pilot",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pack:win": "npm run build -w @shasha/web && node copy-assets.cjs && electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "uk.gulfit.shasha",
+    "productName": "Shasha",
+    "artifactName": "Shasha-Windows-Pilot-${version}-${arch}.${ext}",
+    "directories": { "output": "../../build/desktop" },
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "assets/**/*"],
+    "asar": true,
+    "win": { "target": "portable", "signAndEditExecutable": false }
+  }
+}

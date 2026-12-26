@@ -1,0 +1,66 @@
+# Shasha Windows pilot (not published)
+
+This is an **unsigned Windows x64 portable pilot**, not a generally available
+installer. It bundles the existing React web UI behind a loopback-only local
+server and exposes only validated Electron IPC through a sandboxed,
+context-isolated preload. Sign-in requires the existing approved account and
+email OTP with Turnstile. Google OAuth is deliberately disabled until an
+external-browser PKCE/state callback is implemented and verified.
+
+## Build locally
+
+From the repository root, with the same ignored `apps/web/.env.local` publishable
+configuration used for web development:
+
+```powershell
+npm ci
+npm run pack:win -w @shasha/desktop
+```
+
+The output `build/desktop/Shasha-Windows-Pilot-0.1.0-x64.exe` is intentionally
+ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
+deploy it** until sign-in, ordinary-user network sync, native capture, consent,
+tray behavior, installer/update rollback, security, and Windows tests pass and
+the owner approves public distribution. Electron and the build tooling are
+MIT-licensed; this unsigned build uses no paid signing service but may trigger
+Windows SmartScreen and should not be presented as verified or signed.
+
+## Consent and behavior
+
+- Capture shortcut is off at every launch. An approved user can enable it in
+  Account settings and customize it there (Alt plus supported key; Windows
+  global shortcuts cannot include Meta). It captures the **primary display**
+  into an **unsaved preview** after a local hotkey/tray action; the user
+  explicitly saves the image with existing authenticated upload rules. Protected
+  surfaces may be black or unavailable. Multi-display/source selection is
+  not implemented in this pilot.
+- Clipboard monitoring is independently off at every launch and sign-out.
+  After explicit opt-in, new plain-text changes up to 64 KiB are sent through
+  `save_clipboard` with an ordinary approved session. It cannot distinguish
+  Copy, Cut, app-written text, or password managers. It must **not** be used
+  while handling sensitive text. A tray menu and Account settings offer
+  pause/disable; errors stop monitoring, and failed text is never queued.
+  Copying an existing Shasha item is still a local user action.
+- Closing the window leaves the app visible in the tray. `Quit Shasha` exits.
+  No auto-start, remote capture, clipboard writing, or invisible background
+  installation is configured.
+- Supabase session storage uses Electron `safeStorage` and is encrypted under
+  the current Windows account; the local server serves only bundled files and
+  never handles API bodies. The app disables its PWA service worker. The
+  backend still enforces approval, quota, sharing and Storage access for every
+  operation. There is no E2EE claim.
+
+## Tests and known blockers
+
+`npm test` exercises shortcut validation and clipboard size/deduplication.
+Desktop smoke checks may show that the bundled sign-in screen, Turnstile
+widget and encrypted-storage bridge load, but they do not verify actual OTP,
+screen pixels, user permission, server saves or tray-on-close behavior.
+Turnstile must support/allowlist the loopback hostname `127.0.0.1` for this
+pilot; verify the actual challenge and OTP from an ordinary Windows account
+before release. The CLI dependency audit currently flags build-tool-only
+transitive advisories (including `tar`); review/upstream-fix before public
+distribution. No backup/recovery demonstration or signing certificate exists.
+
+Recovery: remove the portable EXE and quit the tray app; no database migration
+is included in this pilot. Existing web/extension deployments are unchanged.

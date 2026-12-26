@@ -2,6 +2,13 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — Windows tray pilot (local only)
+
+- Added `apps/desktop` as an Electron Windows x64 portable pilot with a sandboxed, context-isolated renderer, narrow validated preload IPC, local bundled UI, a loopback-only asset server, and OS-backed encrypted Supabase session storage. Google OAuth stays disabled until system-browser PKCE/state callback is verified. The web and backend production deployments are **unchanged**.
+- An approved user must locally enable the customizable global screenshot shortcut; it captures the **primary display** into an unsaved in-app preview. Optional plain-text clipboard monitoring requires a separate per-launch opt-in, has Account/tray pause controls, drops failed saves without a queue, and resets at sign-out/quit. Windows cannot reliably distinguish Copy/Cut from other clipboard changes or filter password managers; the UI warns not to enable monitoring while handling sensitive text. No auto-start or remote capture.
+- Local checks: `npm test` 60/60 (including desktop shortcut/clipboard policy), `npm run typecheck`, and Windows portable build pass. Local stubbed-browser regression passed 137 web checks and verified separate off-by-default desktop controls in English and Arabic. Locally launched the portable EXE and observed the bundled sign-in screen, loaded Turnstile widget and encrypted-storage bridge round-trip; did **not** submit OTP, sign in with an approved ordinary account, capture screen pixels, handle real clipboard changes, prove cross-device sync, or verify closing to tray. Bundle-size warning remains non-fatal. `npm audit --omit=dev` found zero issues; full audit identified eight build-tool transitive advisories (one high in `tar`), which require review/upstream fix before distribution.
+- Output is ignored at `build/desktop/Shasha-Windows-Pilot-0.1.0-x64.exe` (unsigned). **Not published for download** per owner's pilot-first choice. Follow-up: ordinary-user, supported-hostname Turnstile/OTP, real native capture and opt-in clipboard sync, tray and revocation tests, audit/security review, and explicit owner approval before adding an Account download link. Unsigned EXEs may show SmartScreen warnings. No hosted backup/PITR or recovery demonstration is available.
+
 ## 26 December 2026 — crop adjustment and optional editable-layer sharing
 
 - The Crop tool now shows drag handles at corners and edges; users can move and resize a selection repeatedly before Apply, or adjust left/top/width/height by keyboard. Cancel still makes no save.

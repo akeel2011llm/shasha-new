@@ -7,6 +7,7 @@ import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
 import { Workspace, type WorkspaceTab } from './Workspace';
 import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
+import { desktop, desktopCaptureBlob, saveDesktopClipboard, type DesktopStatus } from './desktop';
 import {
   CAPTURE_SHORTCUT_ACTIONS, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
   type CaptureShortcutRequest, type CaptureShortcuts, type ExtensionCaptureMode,
@@ -126,6 +127,10 @@ export function App() {
   const [shortcutRequest, setShortcutRequest] = useState<CaptureShortcutRequest | null>(null);
   const [pendingImport, setPendingImport] = useState<Blob | null>(null);
   const [importError, setImportError] = useState<CopyKey | null>(null);
+  const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
+  const [clipboardResult, setClipboardResult] = useState<'saved' | 'error' | null>(null);
+  const desktopAllowed = useRef(false);
+  const clipboardSaving = useRef(false);
   const lastImportAt = useRef(0);
   const previousUser = useRef<string | undefined>(undefined);
   const reload = useCallback(() => setRevision(value => value + 1), []);
@@ -135,6 +140,58 @@ export function App() {
   }, []);
   const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
   const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
+  desktopAllowed.current = canUseWorkspace;
+
+  useEffect(() => {
+    const client = desktop;
+    if (!client) return;
+    let active = true;
+    void client.getStatus().then(value => { if (active) setDesktopStatus(value); });
+    const offStatus = client.onStatus(value => { if (active) setDesktopStatus(value); });
+    const offCapture = client.onCapture(bytes => {
+      if (!desktopAllowed.current) return;
+      const blob = desktopCaptureBlob(bytes);
+      if (blob) {
+        setTab('screenshots');
+        setPendingImport(blob);
+        setImportError(null);
+      } else setImportError('importTooLarge');
+    });
+    const offClipboard = client.onClipboard(text => {
+      if (!desktopAllowed.current || clipboardSaving.current) return;
+      clipboardSaving.current = true;
+      void saveDesktopClipboard(text).then(saved => {
+        if (active) setClipboardResult(saved ? 'saved' : 'error');
+        if (!saved) void client.setClipboard(false);
+      }).finally(() => { clipboardSaving.current = false; });
+    });
+    return () => { active = false; offStatus(); offCapture(); offClipboard(); };
+  }, []);
+
+  useEffect(() => {
+    if (!desktop) return;
+    if (!canUseWorkspace) {
+      void desktop.setClipboard(false);
+      void desktop.setCapture(false, shortcuts.capture);
+      setClipboardResult(null);
+      return;
+    }
+    if (desktopStatus?.capture) void desktop.setCapture(true, shortcuts.capture);
+    // The desktop consent resets on every launch; never auto-enable monitoring.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseWorkspace, shortcuts.capture]);
+
+  async function setDesktopCapture(enabled: boolean) {
+    if (!desktop || !canUseWorkspace) return;
+    const ok = await desktop.setCapture(enabled, shortcuts.capture);
+    if (!ok) setDesktopStatus(current => current && { ...current, error: 'shortcut-unavailable' });
+  }
+  async function setDesktopClipboard(enabled: boolean) {
+    if (!desktop || !canUseWorkspace) return;
+    const ok = await desktop.setClipboard(enabled);
+    if (!ok) setDesktopStatus(current => current && { ...current, error: 'clipboard-unavailable' });
+    if (!enabled) setClipboardResult(null);
+  }
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -413,6 +470,10 @@ export function App() {
           shortcuts={shortcuts}
           onShortcutsChange={changeShortcuts}
           extensionShortcuts={extensionShortcuts}
+          desktopStatus={desktopStatus}
+          clipboardResult={clipboardResult}
+          onDesktopCapture={setDesktopCapture}
+          onDesktopClipboard={setDesktopClipboard}
           shortcutRequest={shortcutRequest}
           onShortcutHandled={clearShortcutRequest}
           incomingImport={pendingImport}
