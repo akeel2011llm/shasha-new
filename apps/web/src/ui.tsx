@@ -34,13 +34,13 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{iconPaths[name]}</svg>;
 }
 
-export function Brand({ t }: { t: Translator }) {
+export function Brand({ t, desktopVersion }: { t: Translator; desktopVersion?: string }) {
   return (
     <div className="brand">
       <span className="brand-mark" aria-hidden="true"><i /><i /></span>
       <div className="brand-copy">
         <strong dir="ltr">shasha<span>.</span></strong>
-        <BuildIndicator t={t} />
+        <BuildIndicator t={t} desktopVersion={desktopVersion} />
       </div>
     </div>
   );
