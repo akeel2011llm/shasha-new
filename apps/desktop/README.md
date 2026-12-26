@@ -1,8 +1,8 @@
 # Shasha Windows pilots
 
-## Windows Capture (downloadable pilot)
+## Previous local-only Windows Capture pilot
 
-The currently published unsigned Windows x64 portable **Shasha Capture** EXE is
+The previous unsigned Windows x64 portable **Shasha Capture** EXE is
 `Shasha-Windows-Capture-0.1.4-x64.exe` (built from the earlier 0.1.4 source). This
 version has no cloud configuration, sign-in, or clipboard sync. It captures a
 Windows app or display on demand, previews the image, and only writes a PNG
@@ -12,7 +12,7 @@ alongside the cloud-enabled pilot. The build clears the previous archive and
 excludes `assets/web` from `app.asar`, so the cloud-enabled UI and its
 configuration cannot leak into the capture-only package.
 
-## Cloud-enabled pilot (not published)
+## Cloud-enabled pilot 0.1.5 (published)
 
 This is an **unsigned Windows x64 portable pilot**, not a generally available
 installer. It bundles the existing React web UI behind a loopback-only local
@@ -20,6 +20,12 @@ server and exposes only validated Electron IPC through a sandboxed,
 context-isolated preload. Sign-in requires the existing approved account and
 email OTP with Turnstile. Google OAuth is deliberately disabled until an
 external-browser PKCE/state callback is implemented and verified.
+
+The current download is linked from Account at https://shasha1.vercel.app/.
+Artifact: `Shasha-Windows-0.1.5-x64.exe`, 110,878,510 bytes, SHA-256
+`73EC8A5ECA50F1918BF466BC0A02C26CE95180012AA8CA8573DCF3A40FA1ED14`.
+Quit the older Capture program before enabling the same Windows shortcuts.
+This remains an unsigned pilot; read the known-limit notes below.
 
 ## Build locally
 
@@ -79,6 +85,13 @@ Windows SmartScreen and should not be presented as verified or signed.
 
 ## Cloud 0.1.5 verification — 27 December 2026
 
+- Published artifact `73EC8A5E…FA1ED14` uses the new `screenshot-download`
+  endpoint; the direct Storage path is now blocked by a restrictive policy.
+  Repeated live owner/recipient revocation, suspension, expiry and separate base
+  grant checks passed. The exact published EXE passed capture/save/annotation/
+  sharing, offline retry/discard, restart and its packaged tray quit handler.
+  See the current `PROJECT_STATUS.md` section; earlier candidate failures below
+  explain the fix and are not the current rollout status.
 - Exact portable EXE checks used disposable approved ordinary accounts with
   real Supabase sessions. Fixture setup/approval/cleanup used administrative
   credentials in memory only; capture uploads, annotation and sharing used
@@ -101,7 +114,7 @@ Windows SmartScreen and should not be presented as verified or signed.
   Its default build-shared extraction directory let a second launcher delete
   native capture resources belonging to the first tray instance. Second-launch
   capture subsequently passed.
-- **Release blocker:** a recipient's repeated identical authenticated Storage
+- **Historical release blocker (superseded by the endpoint correction):** a recipient's repeated identical authenticated Storage
   URL returned HTTP 200 after share revocation, even for a new upload with
   `private, max-age=0, must-revalidate`. A new cache-busted URL was denied.
   The final recheck denied the repeated URL as well, but earlier identical tests

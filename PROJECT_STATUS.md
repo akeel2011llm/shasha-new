@@ -2,6 +2,17 @@
 
 Updated 27 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 27 December 2026 — Windows cloud 0.1.5 published
+
+- Owner approved publication. Source `cd87cfc` produced the exact tested unsigned portable Windows x64 EXE: **110,878,510 bytes**, SHA-256 **`73EC8A5ECA50F1918BF466BC0A02C26CE95180012AA8CA8573DCF3A40FA1ED14`**. Uploaded to the existing public downloads store at `https://9bftm18aq6adx6vj.public.blob.vercel-storage.com/downloads/Shasha-Windows-0.1.5-x64.exe`; a fresh full HTTP download returned 200, attachment disposition, matching size and SHA-256.
+- Canonical source `bde68b4`, deployment **`dpl_GVZT68yQPdTfEdUzfAMrUDk7ZX2b`**, is READY/promoted at **https://shasha1.vercel.app/**. Account now links Windows 0.1.5 with accurate EN/AR automatic-save/tray instructions, unsigned warning, size and checksum. Production/Preview download env values point to the new EXE. The extension ZIP remains byte-identical **0.1.4**, 20,323 bytes.
+- Exact-EXE checks against the locked-down backend passed: approved ordinary-account auto-save, fixture image pixels, annotation/editable copy, approved-recipient sharing and revoked download denial (HTTP 403), signed-out capture never queued, offline Save/Discard, encrypted-session/shortcut restoration, silent X/Exit and reopening via a second launch. The actual packaged tray **Exit completely** menu handler was captured through test-only local inspection and invoked: it ended the application directly. This was a menu-handler check, not a physical right-click automation.
+- Public Chrome check used a disposable approved ordinary session: live web library loaded, Account Windows link/hash matched, English and Arabic RTL labels were correct. It did not exercise email OTP delivery/entry. All disposable accounts, content and shares were cleaned up.
+- New non-caching authorized download endpoint and direct Storage lockdown are deployed; repeated live revocation/suspension/expiry/base-grant tests passed as described below. No data reset: original **8 screenshot rows / 9 shares** remained after fixture cleanup. Already downloaded or legacy externally cached copies cannot be recalled.
+- Checks: Windows source **71 tests**, canonical **59 tests**, typecheck/build and exact EXE packaging passed. Native build retains a non-fatal >500 kB JS warning. This remains an **unsigned pilot**, not Windows-signed/Store-approved, a generally production-ready release, or proof of broader DPI/network/recovery/OTP/clipboard-monitoring checks.
+- Recovery: keep old Capture 0.1.4 Blob artifact available. For a Windows-only rollback, use secure-web deployment `dpl_7dvDs3jGVYokGT3LQ9jHCX5yTTzY` (`7bcfa21`, new download endpoint + old 0.1.4 link/copy) and restore the old public download env value before subsequent builds. **Do not** promote older direct-Storage clients or remove the restrictive policy; use a forward endpoint fix on authorization errors.
+- Next: user smoke-test email OTP and capture on their actual Windows setup; expand independent-device/network and recovery coverage without claiming unobserved checks.
+
 ## 27 December 2026 — authenticated download correction
 
 - Added `screenshot-download`: JWT identity validation, a current database authorization resolver, metadata-derived image/base path, bounded private fetch, and authorization recheck before sending bytes. POST responses (including errors) carry browser/CDN no-store directives. There is no direct-Storage or signed-URL fallback.
