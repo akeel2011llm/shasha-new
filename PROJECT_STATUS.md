@@ -2,6 +2,12 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — persistent Windows shortcuts and close choices (local pilot)
+
+- Windows pilot `0.1.3` build `d90c547f` remembers the user's explicit Windows shortcut setting independently of sign-in or account refresh. The sign-in screen, Account, and tray show the setting; when signed out the screenshot is a local unsaved preview. Cloud saving still requires approved access.
+- The title-bar X, app Exit button, and tray Exit menu give the choice to keep Shasha in the tray, quit completely, or cancel. The minimize button still goes directly to the tray. Typecheck, 61 tests, and the portable build passed.
+- The exact unsigned portable EXE passed a Windows smoke test from a fresh isolated profile: enabling the keys while signed out, Exit → Cancel, X → Keep in tray, native `Alt+Shift+S` capturing the foreground WinForms fixture, native `Alt+Shift+A` opening the window/display picker, and Quit completely terminating the app. Reopening with the same profile restored the opted-in shortcut registrations. Live account saves were not part of this test.
+
 ## 26 December 2026 — Windows foreground shortcuts (local pilot)
 
 - Windows pilot `0.1.2` displays its version in the app header. After explicit enablement in Account, `Alt+Shift+S` captures the active Windows app directly and `Alt+Shift+A` opens the native display/window picker. Both remain off on launch and sign-out. No capture is saved until confirmed in Shasha.
