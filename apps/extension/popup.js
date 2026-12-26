@@ -13,7 +13,7 @@ const buttons = [visibleButton, areaButton, portraitButton, landscapeButton];
 const shortcutFields = [...document.querySelectorAll('[data-command]')];
 const arabic = (chrome.i18n?.getUILanguage?.() || navigator.language).toLowerCase().startsWith('ar');
 const tr = (english, translated) => arabic ? translated : english;
-document.getElementById('extension-version').textContent = ` · v${chrome.runtime.getManifest().version}`;
+document.getElementById('extension-version').textContent = `v${chrome.runtime.getManifest().version}`;
 if (arabic) {
   document.documentElement.lang = 'ar';
   document.documentElement.dir = 'rtl';

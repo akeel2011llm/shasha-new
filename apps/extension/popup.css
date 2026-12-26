@@ -30,6 +30,7 @@ body { margin: 0; width: 340px; background: var(--paper); color: var(--ink); fon
 .popup__logo i:last-child { inset-inline-start: 10px; top: 3px; width: 14px; height: 14px; background: var(--field); }
 .popup__head strong { display: block; font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.1; }
 .popup__head span { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+.popup__head #extension-version { margin-inline-start: auto; padding: 4px 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--field); font-size: 12px; white-space: nowrap; }
 .popup__intro { margin: 0; color: var(--ink-2); font-size: 12px; }
 .popup__actions { display: grid; gap: 8px; }
 .pop-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 12px; border: 1.4px solid var(--ink-2); border-radius: 9px; background: var(--field); font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; box-shadow: 0 1.5px 0 var(--ink-2); }

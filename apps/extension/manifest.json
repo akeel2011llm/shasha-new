@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shasha Scrolling Capture",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Capture web pages for private Shasha auto-save and optionally save selected text from permitted sites.",
   "minimum_chrome_version": "116",
   "permissions": [
