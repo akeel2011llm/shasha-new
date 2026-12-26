@@ -17,7 +17,7 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-Pilot-0.1.0-x64.exe` is intentionally
+The output `build/desktop/Shasha-Windows-Pilot-0.1.1-x64.exe` is intentionally
 ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
 deploy it** until sign-in, ordinary-user network sync, native capture, consent,
 tray behavior, installer/update rollback, security, and Windows tests pass and
@@ -27,13 +27,14 @@ Windows SmartScreen and should not be presented as verified or signed.
 
 ## Consent and behavior
 
-- Capture shortcut is off at every launch. An approved user can enable it in
-  Account settings and customize it there (Alt plus supported key; Windows
-  global shortcuts cannot include Meta). It captures the **primary display**
-  into an **unsaved preview** after a local hotkey/tray action; the user
-  explicitly saves the image with existing authenticated upload rules. Protected
-  surfaces may be black or unavailable. Multi-display/source selection is
-  not implemented in this pilot.
+- After signing in with an approved account, choose **Capture display or
+  window…** from Screenshots or the Windows tray menu. Pick an attached display
+  or an open Windows app. Capture opens an **unsaved preview** you can crop or
+  save privately. Restore minimized target windows before capturing. Protected
+  surfaces may be black or unavailable.
+- The optional global capture shortcut is off at every launch. Enable or
+  customize it in Account settings (Alt plus a supported key; Windows global
+  shortcuts cannot include Meta). It opens the same picker from another app.
 - Clipboard monitoring is independently off at every launch and sign-out.
   After explicit opt-in, new plain-text changes up to 64 KiB are sent through
   `save_clipboard` with an ordinary approved session. It cannot distinguish
@@ -41,7 +42,11 @@ Windows SmartScreen and should not be presented as verified or signed.
   while handling sensitive text. A tray menu and Account settings offer
   pause/disable; errors stop monitoring, and failed text is never queued.
   Copying an existing Shasha item is still a local user action.
-- Closing the window leaves the app visible in the tray. `Quit Shasha` exits.
+- Closing or minimizing the window leaves Shasha in the Windows notification
+  area (check the hidden icons arrow if needed). Click the icon to reopen.
+  **Quit Shasha** in the tray menu exits. The window title and tray show the
+  Windows version; the header's **Build** indicator shows the source revision
+  and branch.
   No auto-start, remote capture, clipboard writing, or invisible background
   installation is configured.
 - Supabase session storage uses Electron `safeStorage` and is encrypted under

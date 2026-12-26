@@ -1,7 +1,7 @@
 {
   "name": "@shasha/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shasha Windows pilot",
   "main": "main.cjs",
   "scripts": {
@@ -17,7 +17,7 @@
     "productName": "Shasha",
     "artifactName": "Shasha-Windows-Pilot-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop" },
-    "files": ["main.cjs", "preload.cjs", "policy.cjs", "assets/**/*"],
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "capture.cjs", "capture-preload.cjs", "capture.html", "capture-picker.js", "assets/**/*"],
     "asar": true,
     "win": { "target": "portable", "signAndEditExecutable": false }
   }

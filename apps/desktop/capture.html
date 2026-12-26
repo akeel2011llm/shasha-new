@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shasha — Choose what to capture</title>
+  <style>
+    :root { color-scheme: light dark; font: 15px system-ui, sans-serif; }
+    body { margin: 24px; }
+    h1 { font-size: 1.45rem; }
+    label { display: block; margin-block-end: 6px; }
+    select { width: 100%; padding: 6px; }
+    button { font: inherit; padding: 7px 12px; }
+    .actions { display: flex; gap: 8px; }
+    #status { min-height: 1.4em; }
+  </style>
+  <script src="capture-picker.js" defer></script>
+</head>
+<body>
+  <h1 id="heading">Choose what to capture</h1>
+  <p id="hint">Select a display or an open Windows app. Shasha opens a private, unsaved preview.</p>
+  <label for="sources" id="label">Capture source</label>
+  <select id="sources" size="7"></select>
+  <p id="status" role="status"></p>
+  <div class="actions">
+    <button id="capture" type="button" disabled>Capture</button>
+    <button id="cancel" type="button">Cancel</button>
+  </div>
+</body>
+</html>

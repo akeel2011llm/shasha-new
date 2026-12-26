@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '@shasha/shared';
 import { supabase } from './auth';
 import { captureStill } from './capture';
+import { desktop } from './desktop';
 import type { CopyKey, Translator } from './i18n';
 import {
   filterLibraryItems, formatDate, isLayeredUnsupportedError, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, screenshotUploadRequest, sharedByMe,
@@ -262,7 +263,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
 
   const selected = selectedId ? items.find(item => item.id === selectedId) : undefined;
   const deleteTarget = deleteId ? items.find(item => item.id === deleteId) : undefined;
-  const canCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  const canCapture = !!desktop || typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
   useEffect(() => {
     let active = true;
@@ -400,6 +401,10 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     setError(null);
     setNotice(null);
     try {
+      if (desktop) {
+        if (!await desktop.chooseCapture()) setError('desktopActionError');
+        return;
+      }
       const blob = await captureStill();
       if (blob.size > SCREENSHOT_MAX_BYTES) throw new Error('oversize');
       showPreview(blob);
@@ -541,13 +546,13 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                 className="button primary"
                 onClick={() => void capture()}
                 disabled={busy !== null}
-                title={`${t('capture')} (${formatShortcut(shortcuts.capture)})`}
+                title={`${t(desktop ? 'desktopChooseCapture' : 'capture')} (${formatShortcut(shortcuts.capture)})`}
               >
-                <Icon name="image" size={18} />{busy === 'capture' ? '…' : t('capture')}
+                <Icon name="image" size={18} />{busy === 'capture' ? '…' : t(desktop ? 'desktopChooseCapture' : 'capture')}
                 <kbd className="shortcut-badge" dir="ltr">{formatShortcut(shortcuts.capture)}</kbd>
               </button>
             )}
-            {canCapture && (
+            {canCapture && !desktop && (
               <button
                 type="button"
                 className="button secondary"

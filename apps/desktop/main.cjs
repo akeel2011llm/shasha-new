@@ -1,39 +1,58 @@
 'use strict';
-const { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Menu, safeStorage, screen, Tray } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, safeStorage, Tray } = require('electron');
 const { createServer } = require('node:http');
 const { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } = require('node:fs');
 const { resolve, extname, sep } = require('node:path');
 const { shortcut, nextClipboard, readableClipboard } = require('./policy.cjs');
+const { selectSource } = require('./capture.cjs');
 
 const root = resolve(__dirname, 'assets/web');
+const appTitle = `Shasha for Windows v${app.getVersion()}`;
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.woff2': 'font/woff2' };
 let server, origin, window, tray, captureKey = null, clipboardTimer = null, lastText = '', status = { capture: false, clipboard: false, error: null };
-let quitting = false, capturing = false;
+let quitting = false, captureRequest = null, workspaceOwner = null, arabic = false;
+let trayHintShown = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.on('second-instance', () => showWindow());
 
 function showWindow() {
   if (!window || window.isDestroyed()) return;
-  window.show();
   if (window.isMinimized()) window.restore();
+  window.show();
   window.focus();
+}
+
+const text = (en, ar) => arabic ? ar : en;
+
+function hideToTray() {
+  if (!tray || quitting) return;
+  window.hide();
+  if (!trayHintShown) {
+    trayHintShown = true;
+    tray.displayBalloon({
+      title: appTitle,
+      content: text('Shasha is still running. Use its icon in the notification area to open it, capture, or quit.',
+        'لا يزال شاشة قيد التشغيل. استخدم أيقونته في منطقة الإشعارات للفتح أو الالتقاط أو الخروج.'),
+      iconType: 'info',
+    });
+  }
 }
 
 function updateStatus(error = null) {
   status = { capture: !!captureKey, clipboard: !!clipboardTimer, error };
   if (window && !window.isDestroyed()) window.webContents.send('desktop:status-change', status);
   if (tray) {
-    tray.setToolTip(`Shasha — capture ${status.capture ? 'on' : 'off'}, clipboard ${status.clipboard ? 'on' : 'off'}`);
+    tray.setToolTip(`${appTitle} — ${status.clipboard ? text('Clipboard on', 'الحافظة مفعّلة') : text('Clipboard off', 'الحافظة متوقفة')}`);
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Shasha', click: showWindow },
-      { label: 'Capture primary display', enabled: status.capture, click: () => void capturePrimaryDisplay() },
+      { label: `${text('Open Shasha', 'فتح شاشة')} (v${app.getVersion()})`, click: showWindow },
+      { label: text('Capture display or window…', 'التقاط شاشة أو نافذة…'), enabled: !!workspaceOwner, click: () => void chooseCapture() },
       { type: 'separator' },
-      { label: status.clipboard ? 'Pause clipboard monitoring' : 'Clipboard monitoring off', enabled: status.clipboard, click: stopClipboard },
-      { label: status.capture ? 'Disable capture shortcut' : 'Capture shortcut off', enabled: status.capture, click: stopCapture },
+      { label: status.clipboard ? text('Pause clipboard monitoring', 'إيقاف مراقبة الحافظة مؤقتاً') : text('Clipboard monitoring off', 'مراقبة الحافظة متوقفة'), enabled: status.clipboard, click: stopClipboard },
+      { label: status.capture ? text('Disable capture shortcut', 'تعطيل اختصار الالتقاط') : text('Capture shortcut off', 'اختصار الالتقاط متوقف'), enabled: status.capture, click: stopCapture },
       { type: 'separator' },
-      { label: 'Quit Shasha', click: () => { quitting = true; app.quit(); } },
+      { label: text('Quit Shasha', 'إغلاق شاشة'), click: () => { quitting = true; app.quit(); } },
     ]));
   }
 }
@@ -51,32 +70,39 @@ function stopClipboard() {
   updateStatus();
 }
 
-async function capturePrimaryDisplay() {
-  if (!captureKey || capturing || !window || window.isDestroyed()) return;
-  capturing = true;
+async function chooseCapture() {
+  if (!workspaceOwner || !window || window.isDestroyed()) return false;
+  if (captureRequest) return true;
+  const request = new AbortController();
+  captureRequest = request;
   try {
-    const display = screen.getPrimaryDisplay();
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: {
-        width: Math.min(8192, Math.ceil(display.size.width * display.scaleFactor)),
-        height: Math.min(8192, Math.ceil(display.size.height * display.scaleFactor)),
-      },
-    });
-    const source = sources.find(item => item.display_id === String(display.id));
-    if (!source || source.thumbnail.isEmpty()) throw new Error('capture-unavailable');
-    const png = source.thumbnail.toPNG();
-    if (!png.length || png.length > 5 * 1024 * 1024) throw new Error('capture-too-large');
-    showWindow();
-    if (window.webContents.isLoadingMainFrame()) await new Promise(resolveReady => window.webContents.once('did-finish-load', resolveReady));
-    window.webContents.send('desktop:capture-result', Uint8Array.from(png));
-    updateStatus();
+    const png = await selectSource(window, appTitle, arabic, request.signal);
+    if (!request.signal.aborted && png && !window.isDestroyed()) {
+      window.webContents.send('desktop:capture-result', png);
+      showWindow();
+      updateStatus();
+    }
+    return true;
   } catch {
+    if (request.signal.aborted) return true;
     updateStatus('capture-failed');
-    showWindow();
+    await dialog.showMessageBox(window, {
+      type: 'error', title: appTitle,
+      message: text('Could not open Windows capture. Try again from the tray or the Screenshots page.',
+        'تعذّر فتح أداة التقاط ويندوز. حاول مجدداً من منطقة الإشعارات أو صفحة لقطات الشاشة.'),
+    });
+    return false;
   } finally {
-    capturing = false;
+    captureRequest = null;
   }
+}
+
+function setWorkspaceOwner(owner) {
+  if (owner === workspaceOwner) return;
+  captureRequest?.abort();
+  workspaceOwner = owner;
+  stopCapture();
+  stopClipboard();
 }
 
 function pollClipboard() {
@@ -132,7 +158,8 @@ async function startServer() {
 }
 
 function senderAllowed(event) {
-  return event.sender === window?.webContents && event.senderFrame?.url.startsWith(origin + '/');
+  return event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame
+    && event.senderFrame.url.startsWith(origin + '/');
 }
 
 app.whenReady().then(async () => {
@@ -141,32 +168,45 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   window = new BrowserWindow({
     width: 1200, height: 820, minWidth: 375, minHeight: 520,
-    show: false, autoHideMenuBar: true,
+    show: false, autoHideMenuBar: true, title: appTitle,
     webPreferences: { preload: resolve(__dirname, 'preload.cjs'), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });
+  window.on('page-title-updated', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(origin + '/')) event.preventDefault(); });
   window.webContents.on('render-process-gone', () => {
-    stopClipboard();
-    stopCapture();
+    setWorkspaceOwner(null);
     updateStatus('window-unavailable');
+  });
+  window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) setWorkspaceOwner(null);
   });
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback) =>
     callback(contents === window.webContents && permission === 'clipboard-sanitized-write'));
-  window.on('close', event => { if (!quitting) { event.preventDefault(); window.hide(); } });
+  window.on('close', event => { if (!quitting) { event.preventDefault(); hideToTray(); } });
+  window.on('minimize', hideToTray);
   tray = new Tray(resolve(__dirname, 'assets/tray.png'));
-  tray.on('double-click', showWindow);
+  tray.on('click', showWindow);
+  tray.on('balloon-click', showWindow);
   updateStatus();
 
   ipcMain.handle('desktop:status', event => senderAllowed(event) ? status : null);
+  ipcMain.handle('desktop:workspace', (event, owner, language) => {
+    if (!senderAllowed(event) || (owner !== null && (typeof owner !== 'string' || !/^[a-f0-9-]{36}$/i.test(owner)))) return;
+    arabic = language === 'ar';
+    setWorkspaceOwner(owner);
+    updateStatus();
+  });
+  ipcMain.handle('desktop:choose-capture', event => senderAllowed(event) ? chooseCapture() : false);
   ipcMain.handle('desktop:capture', (event, enabled, binding) => {
     if (!senderAllowed(event) || typeof enabled !== 'boolean') return false;
     if (!enabled) { stopCapture(); return true; }
+    if (!workspaceOwner) return false;
     const key = shortcut(binding);
     if (!key) return false;
     if (captureKey === key) return true;
-    if (!globalShortcut.register(key, () => void capturePrimaryDisplay())) {
+    if (!globalShortcut.register(key, () => void chooseCapture())) {
       updateStatus('shortcut-unavailable'); return false;
     }
     if (captureKey) globalShortcut.unregister(captureKey);
@@ -177,6 +217,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('desktop:clipboard', (event, enabled) => {
     if (!senderAllowed(event) || typeof enabled !== 'boolean') return false;
     if (!enabled) { stopClipboard(); return true; }
+    if (!workspaceOwner) return false;
     if (!clipboardTimer) {
       try {
         const initial = clipboard.readText('clipboard');
@@ -208,12 +249,18 @@ app.whenReady().then(async () => {
     const data = readAuth();
     delete data[key];
     writeAuth(data);
-    stopClipboard();
-    stopCapture();
+    setWorkspaceOwner(null);
   });
   window.once('ready-to-show', showWindow);
   await window.loadURL(origin + '/');
 }).catch(() => app.quit());
 
-app.on('before-quit', () => { quitting = true; stopClipboard(); stopCapture(); globalShortcut.unregisterAll(); server?.close(); });
+app.on('before-quit', () => {
+  quitting = true;
+  setWorkspaceOwner(null);
+  globalShortcut.unregisterAll();
+  tray?.destroy();
+  tray = null;
+  server?.close();
+});
 app.on('window-all-closed', () => { /* The tray controls the app lifetime. */ });

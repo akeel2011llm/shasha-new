@@ -139,7 +139,8 @@ export function App() {
     writeCaptureShortcuts(next);
   }, []);
   const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
-  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
+  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved' && profile.id === session.user.id;
+  const desktopOwner = canUseWorkspace ? profile.id : null;
   desktopAllowed.current = canUseWorkspace;
 
   useEffect(() => {
@@ -152,6 +153,7 @@ export function App() {
       if (!desktopAllowed.current) return;
       const blob = desktopCaptureBlob(bytes);
       if (blob) {
+        setMenuOpen(false);
         setTab('screenshots');
         setPendingImport(blob);
         setImportError(null);
@@ -167,6 +169,10 @@ export function App() {
     });
     return () => { active = false; offStatus(); offCapture(); offClipboard(); };
   }, []);
+
+  useEffect(() => {
+    void desktop?.setWorkspace(desktopOwner, lang);
+  }, [desktopOwner, lang]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -393,6 +399,7 @@ export function App() {
       if (isEditableElement(event.target)) return;
       if (document.querySelector('.dialog-backdrop')) return;
       for (const action of CAPTURE_SHORTCUT_ACTIONS) {
+        if (desktop && action === 'assisted') continue;
         if (!matchesShortcut(event, shortcuts[action])) continue;
         event.preventDefault();
         setMenuOpen(false);
