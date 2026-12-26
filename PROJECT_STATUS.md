@@ -2,6 +2,12 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — Windows Capture 0.1.4 downloadable local pilot
+
+- Build `1060586` on `phase3/windows-native-capture` adds `Shasha-Windows-Capture-0.1.4-x64.exe`, an unsigned portable x64 pilot built by `npm run pack:capture -w @shasha/desktop`. It has no cloud configuration, sign-in, clipboard sync or upload; it captures on demand, previews, and writes a PNG only to a location the user chooses. The capture build clears the previous archive and keeps the cloud web assets out of `app.asar`.
+- Artifact: 110,826,562 bytes, SHA-256 `D760800A244FA42C70D0EECE7ACCFB0AE922EAA4C52A86572BAD6248B6B194AC`. It is hosted in a public Vercel Blob store and linked from Account settings on the canonical site; the download was observed with 200 and a matching hash.
+- The exact portable EXE passed an isolated Windows smoke test: no sign-in shell or cloud bundle, shortcut opt-in persisted across relaunch, **X → Keep in tray**, **Alt+Shift+S** captured and displayed a green foreground WinForms preview while hidden, **Alt+Shift+A** opened the picker, **Save PNG** wrote the chosen path with fixture pixels, **Discard** cleared it, and **Quit completely** exited. Typecheck, 61/61 tests, production dependency audit, and the portable build passed. The EXE is unsigned and may trigger SmartScreen; no updater or auto-start is included. Cloud-enabled Windows sign-in/upload and clipboard sync remain unverified, so `Shasha-Windows-Pilot-0.1.4` is not published.
+
 ## 26 December 2026 — persistent Windows shortcuts and close choices (local pilot)
 
 - Windows pilot `0.1.3` build `d90c547f` remembers the user's explicit Windows shortcut setting independently of sign-in or account refresh. The sign-in screen, Account, and tray show the setting; when signed out the screenshot is a local unsaved preview. Cloud saving still requires approved access.
