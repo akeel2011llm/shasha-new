@@ -78,6 +78,20 @@ export function writeAnnotationSaveMode(
 
 export type LayeredPayload = { base: Blob; layers: AnnotationLayerDocument };
 
+// A capture handed to the screenshot library. `autoSaveFor` is the approved
+// owner who was signed in when it arrived (null for captures that must stay a
+// manual save). The immutable id becomes the upload x-item-id, so a retry can
+// never create a second item.
+export type CaptureImport = { blob: Blob; id: string; at: number; autoSaveFor: string | null };
+
+// Auto-save only when the approved owner who was signed in at capture time is
+// still the signed-in user and this device is online. The upload function
+// re-checks the session, approval, quota and limits on the server for every
+// attempt.
+export function shouldAutoSaveCapture(imported: CaptureImport, userId: string, online: boolean): boolean {
+  return imported.autoSaveFor === userId && online;
+}
+
 // Build the request for screenshot-upload. Layered saves send multipart data
 // (flattened PNG, private redacted base PNG and layer document JSON) and let the
 // browser set the multipart boundary; flat saves keep the raw PNG body.

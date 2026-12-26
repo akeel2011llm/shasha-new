@@ -1,12 +1,12 @@
 {
   "name": "@shasha/desktop",
   "private": true,
-  "version": "0.1.4",
-  "description": "Shasha Windows pilot",
+  "version": "0.1.5",
+  "description": "Shasha for Windows",
   "main": "main.cjs",
   "scripts": {
     "start": "node build-foreground.cjs && electron .",
-    "pack:win": "npm run build -w @shasha/web && node copy-assets.cjs && node build-foreground.cjs && electron-builder --win portable --x64",
+    "pack:win": "node pack-win.cjs",
     "pack:capture": "node pack-capture.cjs"
   },
   "devDependencies": {
@@ -16,11 +16,12 @@
   "build": {
     "appId": "uk.gulfit.shasha",
     "productName": "Shasha",
-    "artifactName": "Shasha-Windows-Pilot-${version}-${arch}.${ext}",
+    "artifactName": "Shasha-Windows-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop" },
     "files": ["main.cjs", "preload.cjs", "policy.cjs", "capture.cjs", "capture-preload.cjs", "capture.html", "capture-picker.js", "assets/**/*", "!assets/foreground.exe"],
     "extraResources": [{ "from": "assets/foreground.exe", "to": "foreground.exe" }],
     "asar": true,
+    "portable": { "unpackDirName": true },
     "win": { "target": "portable", "signAndEditExecutable": false }
   }
 }

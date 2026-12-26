@@ -3,10 +3,12 @@ import type { Language } from '@shasha/shared';
 import { supabase } from './auth';
 import { captureStill } from './capture';
 import { desktop } from './desktop';
+import { downloadScreenshot } from './screenshot-download';
 import type { CopyKey, Translator } from './i18n';
 import {
   filterLibraryItems, formatDate, isLayeredUnsupportedError, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, screenshotUploadRequest, sharedByMe,
-  type AnnotationSaveMode, type LayeredPayload, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
+  shouldAutoSaveCapture,
+  type AnnotationSaveMode, type CaptureImport, type LayeredPayload, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
 } from './library';
 import { normalizeLayerDocument, type AnnotationLayerDocument } from './annotate';
 import { formatShortcut, type CaptureShortcuts, type CaptureShortcutRequest } from './shortcuts';
@@ -28,8 +30,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   shortcuts: CaptureShortcuts;
   shortcutRequest: CaptureShortcutRequest | null;
   onShortcutHandled: () => void;
-  incomingImport: Blob | null;
-  onImportHandled: () => void;
+  incomingImport: CaptureImport | null;
+  onImportHandled: (id: string) => void;
 }) {
   const [items, setItems] = useState<ScreenshotPreview[]>([]);
   const [shares, setShares] = useState<ShareRow[]>([]);
@@ -51,7 +53,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
 
   const itemsRef = useRef<Map<string, ScreenshotPreview>>(new Map());
   const refreshIds = useRef<Set<string>>(new Set());
-  const handledImport = useRef<Blob | null>(null);
+  const handledImport = useRef<CaptureImport | null>(null);
   const pendingId = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLElement>(null);
@@ -113,9 +115,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       });
       const created: string[] = [];
       const outcomes = await Promise.allSettled(needed.map(async row => {
-        const file = await supabase!.storage.from('shasha-media').download(row.object_path);
-        if (file.error || !file.data) throw new Error('Download unavailable');
-        const url = URL.createObjectURL(file.data);
+        const file = await downloadScreenshot(supabase!, row.id);
+        const url = URL.createObjectURL(file);
         created.push(url);
         return { row, url };
       }));
@@ -228,26 +229,36 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcutRequest, busy, screenshotsReady, onShortcutHandled]);
 
-  // A scrolling capture handed over by the desktop extension becomes an
-  // unsaved preview; nothing is uploaded until the owner presses Save.
+  // A Windows capture taken by the same approved signed-in user while online
+  // is uploaded immediately (never waiting for a Save click). Without an
+  // approved online session, or after an upload error, the capture stays a
+  // visible in-memory preview with explicit Save/Retry and Discard actions.
   useEffect(() => {
     if (!incomingImport || handledImport.current === incomingImport) return;
     if (screenshotsReady && busy) return;
     handledImport.current = incomingImport;
     if (!screenshotsReady) {
-      onImportHandled();
+      setError('storageUnavailable');
+      onImportHandled(incomingImport.id);
       return;
     }
-    if (incomingImport.size > SCREENSHOT_MAX_BYTES) {
+    if (incomingImport.blob.size > SCREENSHOT_MAX_BYTES) {
       setError('importTooLarge');
-      onImportHandled();
+      onImportHandled(incomingImport.id);
       return;
     }
-    showPreview(incomingImport);
+    showPreview(incomingImport.blob, undefined, incomingImport.id);
     setError(null);
-    setNotice('importReady');
-    onImportHandled();
-  }, [incomingImport, busy, onImportHandled]);
+    if (shouldAutoSaveCapture(incomingImport, userId, navigator.onLine)) {
+      // saveScreenshot uses the immutable incoming payload, not React preview
+      // state, which has not committed yet.
+      void saveScreenshot({ blob: incomingImport.blob, id: incomingImport.id });
+    } else {
+      setNotice(incomingImport.autoSaveFor ? 'captureOffline' : 'importReady');
+    }
+    // saveScreenshot is recreated per render; handledImport guards each import.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingImport, busy, onImportHandled, screenshotsReady, userId]);
 
   const outgoing = useMemo(() => sharedByMe(shares), [shares]);
   const counts = useMemo<Record<LibraryFilter, number>>(() => {
@@ -280,8 +291,11 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     return () => { active = false; };
   }, [selectedId, selected?.object_path]);
 
-  function showPreview(blob: Blob, layered?: LayeredPayload) {
-    pendingId.current = crypto.randomUUID();
+  function showPreview(blob: Blob, layered?: LayeredPayload, id?: string) {
+    if (incomingImport && pendingId.current === incomingImport.id && id !== incomingImport.id) {
+      onImportHandled(incomingImport.id);
+    }
+    pendingId.current = id ?? crypto.randomUUID();
     setPreview({ blob, url: URL.createObjectURL(blob), ...(layered ? { layered } : {}) });
     // Best effort: bring the Shasha window back in front of the captured window.
     try { window.focus(); } catch { /* Some browsers ignore programmatic focus. */ }
@@ -316,9 +330,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       if (layerResult.data != null) {
         const layers = normalizeLayerDocument(layerResult.data);
         if (!layers) throw new Error('invalid-layers');
-        const baseFile = await supabase.storage.from('shasha-media').download(`${item.object_path}/base`);
-        if (baseFile.error || !baseFile.data) throw new Error('base-download');
-        setAnnotating({ source: baseFile.data, item: item.owner_id === userId ? item : undefined, layers, initialTool });
+        const baseFile = await downloadScreenshot(supabase, item.id, 'base');
+        setAnnotating({ source: baseFile, item: item.owner_id === userId ? item : undefined, layers, initialTool });
       } else {
         const response = await fetch(item.url);
         if (!response.ok) throw new Error('download');
@@ -343,7 +356,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       setReplacePending({ item: target, blob: result.blob, ...(layered ? { layered } : {}) });
       return;
     }
-    showPreview(result.blob, layered);
+    showPreview(result.blob, layered, preview ? pendingId.current ?? undefined : undefined);
     setSelectedId(null);
     setError(null);
     setNotice('annotatedReady');
@@ -463,17 +476,17 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     }
   }
 
-  async function saveScreenshot() {
-    if (!screenshotsReady || !supabase || !preview || !pendingId.current || busy) return;
+  async function saveScreenshot(incoming?: { blob: Blob; id: string }) {
+    if (!screenshotsReady || !supabase || (!incoming && !preview) || !(incoming?.id ?? pendingId.current) || busy) return;
     setBusy('upload');
     setError(null);
-    setNotice(null);
-    const itemId = pendingId.current;
+    setNotice(incoming ? 'captureSaving' : null);
+    const itemId = incoming?.id ?? pendingId.current!;
     const client = supabase;
-    const layered = preview.layered;
+    const layered = incoming ? undefined : preview!.layered;
     try {
       const send = (payload: LayeredPayload | undefined) => {
-        const request = screenshotUploadRequest(itemId, preview.blob, payload, false);
+        const request = screenshotUploadRequest(itemId, incoming?.blob ?? preview!.blob, payload, false);
         return client.functions.invoke('screenshot-upload', { body: request.body, headers: request.headers });
       };
       let result = await send(layered);
@@ -490,7 +503,12 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       setPreview(null);
       setNotice(noticeKey);
       await loadRef.current(true);
+      if (incomingImport?.id === itemId) {
+        onImportHandled(itemId);
+        setSelectedId(itemId);
+      }
     } catch {
+      setNotice(null);
       setError('uploadError');
     } finally {
       setBusy(null);
@@ -498,6 +516,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   }
 
   function discardPreview() {
+    if (pendingId.current && pendingId.current === incomingImport?.id) onImportHandled(pendingId.current);
     pendingId.current = null;
     setPreview(null);
   }
@@ -603,7 +622,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
           {preview && (
             <section ref={previewRef} className="preview-panel panel" aria-labelledby="preview-title" tabIndex={-1}>
               <div className="preview-copy">
-                <span className="eyebrow">{t('previewTitle')}</span>
+                <span className="eyebrow">{t(busy === 'upload' ? 'captureSaving' : 'previewTitle')}</span>
                 <h2 id="preview-title">{t('screenshotsTitle')}</h2>
                 <p className="field-hint">{Math.ceil(preview.blob.size / 1024)} KB · PNG · {t('previewSaveModeNote')}</p>
               </div>

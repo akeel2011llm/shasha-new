@@ -6,7 +6,7 @@ import { configured, supabase } from './auth';
 import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
 import { Workspace, type WorkspaceTab } from './Workspace';
-import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
+import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode, type CaptureImport } from './library';
 import { desktop, desktopCaptureBlob, saveDesktopClipboard, type DesktopStatus } from './desktop';
 import {
   CAPTURE_SHORTCUT_ACTIONS, formatShortcut, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
@@ -75,7 +75,7 @@ function Header({ t, onLang, session, logout, install, onInstall, showMenu, menu
           </button>
         )}
         {desktop && (
-          <button type="button" className="btn-ghost btn-sm" onClick={() => void desktop?.requestClose()}>{t('desktopExit')}</button>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => void desktop?.requestClose()} title={t('desktopExitHint')}>{t('desktopExit')}</button>
         )}
       </div>
     </header>
@@ -128,14 +128,14 @@ export function App() {
   const [shortcuts, setShortcuts] = useState<CaptureShortcuts>(() => readCaptureShortcuts());
   const [extensionShortcuts, setExtensionShortcuts] = useState<Partial<Record<ExtensionCaptureMode, string>> | null>(null);
   const [shortcutRequest, setShortcutRequest] = useState<CaptureShortcutRequest | null>(null);
-  const [pendingImport, setPendingImport] = useState<Blob | null>(null);
+  const [pendingImport, setPendingImport] = useState<CaptureImport | null>(null);
   const [importError, setImportError] = useState<CopyKey | null>(null);
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [localDesktopCapture, setLocalDesktopCapture] = useState<Blob | null>(null);
   const [localDesktopUrl, setLocalDesktopUrl] = useState<string | null>(null);
   const [localSaveStatus, setLocalSaveStatus] = useState<'saving' | 'saved' | 'unavailable' | null>(null);
   const [clipboardResult, setClipboardResult] = useState<'saved' | 'error' | null>(null);
-  const desktopAllowed = useRef(false);
+  const approvedOwner = useRef<string | null>(null);
   const clipboardSaving = useRef(false);
   const lastImportAt = useRef(0);
   const previousUser = useRef<string | undefined>(undefined);
@@ -151,7 +151,7 @@ export function App() {
   const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
   const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved' && profile.id === session.user.id;
   const desktopOwner = canUseWorkspace ? profile.id : null;
-  desktopAllowed.current = canUseWorkspace;
+  approvedOwner.current = desktopOwner;
 
   useEffect(() => {
     const client = desktop;
@@ -160,18 +160,22 @@ export function App() {
     const offStatus = client.onStatus(value => { if (active) setDesktopStatus(value); });
     const offCapture = client.onCapture(bytes => {
       const blob = desktopCaptureBlob(bytes);
-      if (blob && !desktopAllowed.current) {
+      const owner = approvedOwner.current;
+      if (blob && !owner) {
         setLocalSaveStatus(null);
         setLocalDesktopCapture(blob);
-      } else if (blob) {
+      } else if (blob && owner) {
         setMenuOpen(false);
         setTab('screenshots');
-        setPendingImport(blob);
+        // The id is immutable for this capture so an automatic upload and any
+        // retry target the same server item. Captures taken without an
+        // approved session are never assigned to a later sign-in.
+        setPendingImport({ blob, id: crypto.randomUUID(), at: Date.now(), autoSaveFor: owner });
         setImportError(null);
       } else setImportError('importTooLarge');
     });
     const offClipboard = client.onClipboard(text => {
-      if (!desktopAllowed.current || clipboardSaving.current) return;
+      if (!approvedOwner.current || clipboardSaving.current) return;
       clipboardSaving.current = true;
       void saveDesktopClipboard(text).then(saved => {
         if (active) setClipboardResult(saved ? 'saved' : 'error');
@@ -199,6 +203,9 @@ export function App() {
       setClipboardResult(null);
     }
     if (canUseWorkspace) setLocalDesktopCapture(null);
+    // Losing approval or signing out drops an unsaved capture instead of
+    // letting it upload later under a different account state.
+    else setPendingImport(null);
   }, [canUseWorkspace]);
 
   async function setDesktopCapture(enabled: boolean) {
@@ -296,7 +303,7 @@ export function App() {
           const blob = await response.blob();
           if (blob.size <= 0) throw new Error('empty');
           setImportError(null);
-          setPendingImport(blob);
+          setPendingImport({ blob, id: crypto.randomUUID(), at, autoSaveFor: null });
         } catch {
           setImportError('importInvalid');
         }
@@ -513,7 +520,7 @@ export function App() {
           shortcutRequest={shortcutRequest}
           onShortcutHandled={clearShortcutRequest}
           incomingImport={pendingImport}
-          onImportHandled={() => setPendingImport(null)}
+          onImportHandled={(id: string) => setPendingImport(current => current?.id === id ? null : current)}
           importError={importError}
         />
       ) : (

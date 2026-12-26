@@ -16,11 +16,16 @@ const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': '
 let server, origin, window, tray, clipboardTimer = null, lastText = '', status;
 let captureKeys = new Map(), captureSettings = { enabled: false, bindings: DEFAULT_BINDINGS }, shortcutError = null;
 let quitting = false, captureRequest = null, workspaceOwner = null, arabic = false;
-let trayHintShown = false, closePrompt = false, rendererReady = false;
+let rendererReady = false;
 let localPng = null, savePending = false;
 
-if (!app.requestSingleInstanceLock()) app.quit();
-else app.on('second-instance', () => showWindow());
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  // A second launch must not initialize tray, IPC or persisted hotkeys while
+  // Electron is shutting it down. Only the lock-owning instance runs below.
+  return;
+}
+app.on('second-instance', () => showWindow());
 
 function showWindow() {
   if (!window || window.isDestroyed()) return;
@@ -34,35 +39,6 @@ const text = (en, ar) => arabic ? ar : en;
 function hideToTray() {
   if (!tray || quitting) return;
   window.hide();
-  if (!trayHintShown) {
-    trayHintShown = true;
-    tray.displayBalloon({
-      title: appTitle,
-      content: text('Shasha is still running. Use its icon in the notification area to open it, capture, or quit.',
-        'لا يزال شاشة قيد التشغيل. استخدم أيقونته في منطقة الإشعارات للفتح أو الالتقاط أو الخروج.'),
-      iconType: 'info',
-    });
-  }
-}
-
-async function askHowToClose() {
-  if (closePrompt || quitting || !window || window.isDestroyed()) return;
-  closePrompt = true;
-  const options = {
-    type: 'question', title: appTitle,
-    message: text('Close Shasha?', 'هل تريد إغلاق شاشة؟'),
-    detail: text('Keep Shasha in the notification area to continue using your Windows shortcuts.',
-      'أبقِ شاشة في منطقة الإشعارات لمواصلة استخدام اختصارات ويندوز.'),
-    buttons: [text('Keep in tray', 'إبقاء في منطقة الإشعارات'), text('Quit completely', 'خروج كامل'), text('Cancel', 'إلغاء')],
-    defaultId: 0, cancelId: 2, noLink: true,
-  };
-  try {
-    const { response } = await (window.isVisible() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
-    if (response === 0) hideToTray();
-    else if (response === 1) app.quit();
-  } finally {
-    closePrompt = false;
-  }
 }
 
 function updateStatus(error = null) {
@@ -83,7 +59,7 @@ function updateStatus(error = null) {
       ...(!captureOnly ? [{ type: 'separator' },
         { label: status.clipboard ? text('Pause clipboard monitoring', 'إيقاف مراقبة الحافظة مؤقتاً') : text('Clipboard monitoring off', 'مراقبة الحافظة متوقفة'), enabled: status.clipboard, click: stopClipboard }] : []),
       { type: 'separator' },
-      { label: text('Exit…', 'خروج…'), click: () => void askHowToClose() },
+      { label: text('Exit completely', 'خروج كامل'), click: () => app.quit() },
     ]));
   }
 }
@@ -148,7 +124,7 @@ function stopClipboard() {
 }
 
 async function chooseCapture(action = 'picker') {
-  if (!rendererReady || closePrompt || savePending || quitting || !window || window.isDestroyed()) return false;
+  if (!rendererReady || savePending || quitting || !window || window.isDestroyed()) return false;
   if (captureRequest) return true;
   const request = new AbortController();
   captureRequest = request;
@@ -249,7 +225,7 @@ async function startServer() {
       const bytes = readFileSync(actual);
       response.writeHead(200, { 'Content-Type': `${contentTypes[extname(actual)] ?? 'application/octet-stream'}; charset=utf-8`,
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': captureOnly ? localCsp : "default-src 'self' https://*.supabase.co https://challenges.cloudflare.com; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; img-src 'self' data: blob: https://challenges.cloudflare.com; connect-src 'self' https://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+         'Content-Security-Policy': captureOnly ? localCsp : "default-src 'self' https://*.supabase.co https://challenges.cloudflare.com; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; img-src 'self' data: blob: https://challenges.cloudflare.com; connect-src 'self' blob: https://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
       response.end(request.method === 'HEAD' ? undefined : bytes);
     } catch { response.writeHead(404).end(); }
   });
@@ -294,7 +270,8 @@ app.whenReady().then(async () => {
   });
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback) =>
     callback(!captureOnly && contents === window.webContents && permission === 'clipboard-sanitized-write'));
-  window.on('close', event => { if (!quitting) { event.preventDefault(); void askHowToClose(); } });
+  // X closes to the notification area silently. Quitting is explicit in the tray menu.
+  window.on('close', event => { if (!quitting) { event.preventDefault(); hideToTray(); } });
   window.on('minimize', hideToTray);
   tray = new Tray(resolve(__dirname, 'assets/tray.png'));
   tray.on('click', showWindow);
@@ -308,7 +285,7 @@ app.whenReady().then(async () => {
     updateStatus();
     return status;
   });
-  ipcMain.handle('desktop:close', event => senderAllowed(event) ? askHowToClose() : undefined);
+  ipcMain.handle('desktop:close', event => { if (senderAllowed(event)) hideToTray(); });
   ipcMain.handle('desktop:save-local', event => senderAllowed(event) ? saveLocalCapture() : 'unavailable');
   ipcMain.handle('desktop:discard-local', event => { if (senderAllowed(event)) localPng = null; });
   ipcMain.handle('desktop:workspace', (event, owner, language) => {

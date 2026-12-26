@@ -20,6 +20,7 @@ test('upload service stages both raw and layered replacements without overwritin
   assert.match(code, /prepare_staged_screenshot_replace/);
   assert.match(code, /finalize_staged_screenshot_replace/);
   assert.doesNotMatch(code, /upsert:true/);
+  assert.match(code, /cacheControl:'0'/, 'new private objects must not advertise a positive cache lifetime');
 });
 
 test('staged replacements switch only after both objects exist, keep old pixels private, and clean abandoned jobs', async () => {

@@ -5,7 +5,7 @@ import { ClipboardLibrary } from './ClipboardLibrary';
 import { ScreenshotLibrary } from './ScreenshotLibrary';
 import { AccountScreen } from './AccountScreen';
 import { AdminScreen } from './AdminScreen';
-import type { AnnotationSaveMode } from './library';
+import type { AnnotationSaveMode, CaptureImport } from './library';
 import type { CaptureShortcutRequest, CaptureShortcuts, ExtensionCaptureMode } from './shortcuts';
 import type { DesktopStatus } from './desktop';
 import { Icon, Notice, StatusPill, type IconName } from './ui';
@@ -46,8 +46,8 @@ export function Workspace({ profile, lang, online, reload, t, tab, onTabChange, 
   onDesktopClipboard: (enabled: boolean) => Promise<void>;
   shortcutRequest: CaptureShortcutRequest | null;
   onShortcutHandled: () => void;
-  incomingImport: Blob | null;
-  onImportHandled: () => void;
+  incomingImport: CaptureImport | null;
+  onImportHandled: (id: string) => void;
   importError: CopyKey | null;
 }) {
   const visibleTabs = visibleWorkspaceTabs(profile.role);

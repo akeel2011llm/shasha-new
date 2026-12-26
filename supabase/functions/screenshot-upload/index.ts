@@ -5,9 +5,9 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {validatePng} from './validate.ts';
 import {MAX_LAYER_BYTES, normalizeLayerDocument, type LayerDocument} from './layers.ts';
+import {isAllowedUploadOrigin} from './origin.ts';
 
 const maxBytes=5*1024*1024;
-const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173','https://shasha.akeel2011llm.workers.dev','https://shasha.akeel2011.workers.dev','https://shasha1.vercel.app','https://shasha.gulfit.uk']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type LayeredInput={image:Uint8Array;base:Uint8Array;layers:LayerDocument};
@@ -63,7 +63,7 @@ async function parseUpload(req:Request):Promise<ParsedUpload|ParseError>{
 
 async function uploadNew(admin:ReturnType<typeof createClient>,path:string,bytes:Uint8Array,contentType:string):Promise<boolean>{
  const bucket=admin.storage.from('shasha-media');
- const uploaded=await bucket.upload(path,bytes,{contentType,upsert:false});
+ const uploaded=await bucket.upload(path,bytes,{contentType,upsert:false,cacheControl:'0'});
  if(!uploaded.error)return true;
  // An identical retry may encounter the object created by an earlier call.
  const prior=await bucket.download(path);
@@ -76,7 +76,7 @@ async function uploadNew(admin:ReturnType<typeof createClient>,path:string,bytes
 
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')??'';
- if(!allowedOrigins.has(origin))return new Response('Forbidden',{status:403});
+ if(!isAllowedUploadOrigin(origin))return new Response('Forbidden',{status:403});
   const headers={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-item-id, x-replace, x-replace-id','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
