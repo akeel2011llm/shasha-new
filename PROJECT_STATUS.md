@@ -2,6 +2,11 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — Windows native capture update (local pilot)
+
+- Windows pilot `0.1.1` from `phase3/windows-native-capture` build `9da23774` adds an OS display/app-window picker, opened from Screenshots, the tray or an opt-in global hotkey. It returns an unsaved preview. Close and Minimize hide Shasha to the tray; its icon reopens the same window, and the tray menu has an explicit Quit action. The window title and tray show the pilot version, and the web header shows the Git revision and branch.
+- Windows smoke tests captured a real WinForms fixture window and a full display, confirmed picker cancellation returns no image, and confirmed both Close and Minimize preserve the tray and allow reopening. Desktop tests passed 60/60. A live approved-account upload, broad multi-monitor/DPI coverage and public rollout remain pending.
+
 ## 26 December 2026 — Windows tray pilot (local only)
 
 - Added `apps/desktop` as an Electron Windows x64 portable pilot with a sandboxed, context-isolated renderer, narrow validated preload IPC, local bundled UI, a loopback-only asset server, and OS-backed encrypted Supabase session storage. Google OAuth stays disabled until system-browser PKCE/state callback is verified. The web and backend production deployments are **unchanged**.

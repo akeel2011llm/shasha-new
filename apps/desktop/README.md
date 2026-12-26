@@ -58,9 +58,10 @@ Windows SmartScreen and should not be presented as verified or signed.
 ## Tests and known blockers
 
 `npm test` exercises shortcut validation and clipboard size/deduplication.
-Desktop smoke checks may show that the bundled sign-in screen, Turnstile
-widget and encrypted-storage bridge load, but they do not verify actual OTP,
-screen pixels, user permission, server saves or tray-on-close behavior.
+Local Windows smoke checks in v0.1.1 verified an app window capture, full
+display capture, picker cancellation, and reopening from the tray after
+Close or Minimize. Live OTP, approved-account uploads and clipboard sync
+still need verification.
 Turnstile must support/allowlist the loopback hostname `127.0.0.1` for this
 pilot; verify the actual challenge and OTP from an ordinary Windows account
 before release. The CLI dependency audit currently flags build-tool-only
