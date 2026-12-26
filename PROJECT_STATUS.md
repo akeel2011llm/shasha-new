@@ -2,6 +2,14 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — crop adjustment and optional editable-layer sharing
+
+- The Crop tool now shows drag handles at corners and edges; users can move and resize a selection repeatedly before Apply, or adjust left/top/width/height by keyboard. Cancel still makes no save.
+- Annotation editor visibly offers **Keep annotations editable for future re-editing**, enabled by default. Clearing it saves only the flattened PNG (and if replacing an existing layered item, removes its private layer data and grants). The flattened PNG remains the standard downloadable/shared image.
+- New migration `20261226090000_phase2_screenshot_layer_sharing.sql` adds an independently off-by-default editable-layer grant to existing image shares. In Details, owners can enable/disable it per approved recipient only when layers are stored. The owner-only listing includes the grant state; ordinary recipients cannot read the table directly. Recipients with the grant may read the redacted private base and validated layer document while the image share, owner/recipient approval, item status and expiry are all still valid. They may edit only into a **new private copy**, never the owner's screenshot. Replacing the image with a flat version clears layer grants automatically.
+- Local checks: PGlite authorization coverage for default denial, explicit grant, recipient/owner suspension, expiry, revocation, reinstatement and grant clearing; headless browser with stubbed network covers adjustment handles, flat-only vs layered save, per-recipient toggle and incoming share copy-only behavior. This does not demonstrate authenticated production Storage behavior.
+- Deployment: pending completion of typecheck/build, migration verification and public-host checks.
+
 ## 26 December 2026 — screenshot crop and web rollout
 
 - Added owner-only **Crop screenshot** in Details and a Crop tool in the annotation editor. Drag to choose a pixel area or enter left/top/width/height by keyboard; Reset crop restores the full view. Crop is preview-only until Apply, then follows the existing Account preference (new private copy by default, or explicit confirmation before replacing the original). Shared recipients cannot crop an item they do not own.

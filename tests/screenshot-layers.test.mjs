@@ -80,8 +80,10 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
       '20261221052659_phase2_clipboard.sql',
       '20261221054745_phase2_clipboard_sharing.sql',
       '20261221064551_phase2_screenshots.sql',
+      '20261223090000_phase2_share_lists.sql',
       '20261224090100_phase2_screenshot_replace.sql',
       '20261225090000_phase2_screenshot_layers.sql',
+      '20261226090000_phase2_screenshot_layer_sharing.sql',
     ]) {
       await db.exec(await readFile(new URL('../supabase/migrations/' + name, import.meta.url), 'utf8'));
     }
@@ -139,6 +141,38 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
     assert.deepEqual(await storageNames(), [`${owner}/${id}`]);
     assert.equal((await layersFor()).rows[0].layers, null);
     await assert.rejects(() => db.query('select annotations from public.screenshot_items'));
+    await assert.rejects(() => db.query('select share_layers from shasha_private.screenshot_shares'));
+    assert.deepEqual((await db.query('select * from public.list_screenshot_shares()')).rows, []);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, false);
+    await as(owner);
+    assert.deepEqual((await db.query('select share_layers from public.list_screenshot_shares() where item_id=$1', [id])).rows, [{share_layers: false}]);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
+    assert.deepEqual((await db.query('select share_layers from public.list_screenshot_shares() where item_id=$1', [id])).rows, [{share_layers: true}]);
+    await as(reader);
+    assert.deepEqual(await storageNames(), [`${owner}/${id}`, `${owner}/${id}/base`]);
+    assert.deepEqual((await layersFor()).rows[0].layers, doc);
+    await assert.rejects(() => db.query('select annotations from public.screenshot_items'));
+    await db.exec('reset role');
+    await db.query("update public.profiles set status='suspended' where id=$1", [reader]);
+    await as(reader);
+    assert.equal((await layersFor()).rows[0].layers, null, 'recipient suspension blocks fresh layer reads');
+    assert.deepEqual(await storageNames(), [], 'recipient suspension blocks both downloads');
+    await as(owner);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,false) ok', [id, 'reader@test.invalid'])).rows[0].ok, true,
+      'owner can revoke layers while a recipient is suspended');
+    await db.exec('reset role');
+    await db.query("update public.profiles set status='approved' where id=$1", [reader]);
+    await as(reader);
+    assert.equal((await layersFor()).rows[0].layers, null, 'restored approval cannot restore revoked layers');
+    await as(owner);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
+    await as(reader);
+    assert.deepEqual((await layersFor()).rows[0].layers, doc, 'a new explicit grant enables layers again');
+    await as(owner);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,false) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
+    await as(reader);
+    assert.deepEqual(await storageNames(), [`${owner}/${id}`]);
+    assert.equal((await layersFor()).rows[0].layers, null);
     await as(admin);
     assert.equal((await layersFor()).rows[0].layers, null);
 
@@ -147,6 +181,10 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
     assert.equal((await db.query('select public.manage_screenshot_share($1,$2,false) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
     await as(reader);
     assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n, 0);
+    await as(owner);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, false, 'no image share cannot enable layers');
+    assert.equal((await db.query('select public.manage_screenshot_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [id, 'reader@test.invalid'])).rows[0].ok, true);
 
     // Suspension blocks reservations and owner layer access.
     await db.exec('reset role');
@@ -155,10 +193,16 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
     await assert.rejects(() => reserve());
     assert.equal((await layersFor()).rows[0].layers, null);
     assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n, 0);
+    await as(reader);
+    assert.equal((await layersFor()).rows[0].layers, null, 'suspended owner also blocks recipient layer reads');
+    assert.deepEqual(await storageNames(), [], 'suspended owner blocks recipient downloads');
     await db.exec('reset role');
     await db.query("update public.profiles set status='approved' where id=$1", [owner]);
     await as(owner);
     assert.equal((await layersFor()).rows[0].layers !== null, true);
+    await as(reader);
+    assert.deepEqual((await layersFor()).rows[0].layers, doc);
+    await as(owner);
     // Expiry hides layers and Storage reads immediately.
     await assert.rejects(() => db.query("select public.set_screenshot_expiry($1,now()-interval '1 second')", [id]));
     await db.exec('reset role');
@@ -166,6 +210,9 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
     await as(owner);
     assert.equal((await layersFor()).rows[0].layers, null);
     assert.equal((await db.query('select count(*)::int n from storage.objects')).rows[0].n, 0);
+    await as(reader);
+    assert.equal((await layersFor()).rows[0].layers, null, 'expiry blocks recipient layer reads immediately');
+    assert.deepEqual(await storageNames(), [], 'expiry blocks recipient downloads');
 
     // Layered replacement: prepare checks quota/ownership, finalize waits for
     // both Storage objects, item identity and shares stay intact, and raw
@@ -197,6 +244,16 @@ test('layered screenshot storage is owner-only, quota-counted, finalized and sha
     await as(reader);
     assert.deepEqual((await db.query('select id from public.screenshot_items where id=$1', [target])).rows, [{id: target}]);
     assert.deepEqual(await storageNames(), [`${owner}/${target}`]);
+    await as(owner);
+    assert.equal((await db.query('select public.set_screenshot_layer_share($1,$2,true) ok', [target, 'reader@test.invalid'])).rows[0].ok, true);
+    await db.exec('reset role');
+    await db.query('update public.screenshot_items set annotations=null,base_bytes=null where id=$1', [target]);
+    await db.query('update public.screenshot_items set annotations=$1::jsonb,base_bytes=800 where id=$2', [JSON.stringify(newDoc), target]);
+    await as(owner);
+    assert.deepEqual((await db.query('select share_layers from public.list_screenshot_shares() where item_id=$1', [target])).rows,
+      [{share_layers: false}], 'flat replacement clears the permission even if layers return later');
+    await as(reader);
+    assert.equal((await db.query('select public.get_screenshot_layers($1) layers', [target])).rows[0].layers, null);
 
     // An unlayered item still accepts the original flat replacement path.
     await db.exec('reset role');

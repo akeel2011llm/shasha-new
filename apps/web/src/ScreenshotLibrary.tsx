@@ -42,6 +42,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | 'open' | 'replace' | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailLayers, setDetailLayers] = useState<'loading' | 'available' | 'absent' | 'error'>('loading');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [annotating, setAnnotating] = useState<AnnotatingState | null>(null);
   const [replacePending, setReplacePending] = useState<{ item: ScreenshotPreview; blob: Blob; layered?: LayeredPayload } | null>(null);
@@ -263,6 +264,21 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   const deleteTarget = deleteId ? items.find(item => item.id === deleteId) : undefined;
   const canCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
+  useEffect(() => {
+    let active = true;
+    setDetailLayers('loading');
+    if (!selectedId || !selected || !supabase) return () => { active = false; };
+    void (async () => {
+      try {
+        const result = await supabase.rpc('get_screenshot_layers', { target: selectedId });
+        if (active) setDetailLayers(result.error ? 'error' : result.data == null ? 'absent' : 'available');
+      } catch {
+        if (active) setDetailLayers('error');
+      }
+    })();
+    return () => { active = false; };
+  }, [selectedId, selected?.object_path]);
+
   function showPreview(blob: Blob, layered?: LayeredPayload) {
     pendingId.current = crypto.randomUUID();
     setPreview({ blob, url: URL.createObjectURL(blob), ...(layered ? { layered } : {}) });
@@ -283,7 +299,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   }
 
   async function openExistingEditor(item: ScreenshotPreview, initialTool?: 'crop') {
-    if (item.owner_id !== userId || busy || !supabase) return;
+    if ((item.owner_id !== userId && detailLayers !== 'available') || busy || !supabase) return;
     setBusy('open');
     setError(null);
     setNotice(null);
@@ -295,12 +311,13 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         const missing = layerResult.error.code === 'PGRST202' || /get_screenshot_layers/.test(layerResult.error.message);
         if (!missing) throw layerResult.error;
       }
+      if (item.owner_id !== userId && layerResult.data == null) throw new Error('layer-access-revoked');
       if (layerResult.data != null) {
         const layers = normalizeLayerDocument(layerResult.data);
         if (!layers) throw new Error('invalid-layers');
         const baseFile = await supabase.storage.from('shasha-media').download(`${item.object_path}/base`);
         if (baseFile.error || !baseFile.data) throw new Error('base-download');
-        setAnnotating({ source: baseFile.data, item, layers, initialTool });
+        setAnnotating({ source: baseFile.data, item: item.owner_id === userId ? item : undefined, layers, initialTool });
       } else {
         const response = await fetch(item.url);
         if (!response.ok) throw new Error('download');
@@ -696,9 +713,20 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                 </section>
               )}
 
+              {selected.owner_id !== userId && detailLayers === 'available' && (
+                <section className="detail-section">
+                  <button type="button" className="button secondary" onClick={() => void openExistingEditor(selected)} disabled={busy !== null}>
+                    <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('editSharedLayers')}
+                  </button>
+                  <p className="field-hint">{t('sharedLayersCopyHint')}</p>
+                </section>
+              )}
+              {detailLayers === 'error' && <Notice kind="error">{t('layerStatusError')}</Notice>}
+
               {selected.owner_id === userId ? (
                 <>
-                  <SharePanel key={selected.id} kind="screenshot" itemId={selected.id} shares={shares} status={sharesStatus} recipients={recipients} onRefreshRecipients={recipients.refresh} onChanged={refreshShares} t={t} />
+                  <SharePanel key={selected.id} kind="screenshot" itemId={selected.id} shares={shares} status={sharesStatus} recipients={recipients} onRefreshRecipients={recipients.refresh} onChanged={refreshShares} layered={detailLayers === 'available'} t={t} />
+                  {detailLayers === 'absent' && <p className="field-hint">{t('layersNotYetSaved')}</p>}
                   <RetentionControl key={`retention-${selected.id}`} kind="screenshot" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
                   <section className="detail-section danger-zone">
                     <button type="button" className="button danger" onClick={() => requestDelete(selected)}>

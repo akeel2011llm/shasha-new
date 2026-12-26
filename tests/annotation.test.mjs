@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildLayerDocument, clampAnnotationSize, commitAnnotation, cropAnnotations, cropBoxFromPoints, detectRtl, emptyAnnotationState, layerDocumentBytes,
+  adjustCrop, buildLayerDocument, clampAnnotationSize, commitAnnotation, cropAnnotations, cropBoxFromPoints, detectRtl, emptyAnnotationState, hitTestCrop, layerDocumentBytes,
   nextStepNumber, normalizeLayerDocument, panScroll, readableInk, rectFromPoints, redoAnnotation, undoAnnotation,
 } from '../apps/web/src/annotate.ts';
 
@@ -70,6 +70,19 @@ test('crop bounds are integer pixels, clamped, and reject empty or tiny areas', 
   assert.deepEqual(cropBoxFromPoints({x: -50, y: -10}, {x: 900, y: 500}, 640, 400), {x: 0, y: 0, w: 640, h: 400});
   assert.equal(cropBoxFromPoints({x: 1, y: 1}, {x: 4, y: 4}, 640, 400), null);
   assert.equal(cropBoxFromPoints({x: NaN, y: 1}, {x: 50, y: 40}, 640, 400), null);
+});
+
+test('crop can be moved and resized from all edges before applying', () => {
+  const crop = {x: 100, y: 40, w: 160, h: 120};
+  assert.equal(hitTestCrop({x: 100, y: 40}, crop, 9), 'nw');
+  assert.equal(hitTestCrop({x: 180, y: 160}, crop, 9), 's');
+  assert.equal(hitTestCrop({x: 145, y: 80}, crop, 9), 'move');
+  assert.equal(hitTestCrop({x: 5, y: 5}, crop, 9), null);
+  assert.deepEqual(adjustCrop(crop, 'move', 50, -100, 640, 400), {x: 150, y: 0, w: 160, h: 120});
+  assert.deepEqual(adjustCrop(crop, 'nw', -10, 20, 640, 400), {x: 90, y: 60, w: 170, h: 100});
+  assert.deepEqual(adjustCrop(crop, 'se', 50, 15, 640, 400), {x: 100, y: 40, w: 210, h: 135});
+  assert.deepEqual(adjustCrop(crop, 'w', 500, 0, 640, 400), {x: 252, y: 40, w: 8, h: 120});
+  assert.deepEqual(adjustCrop(crop, 'n', 0, -500, 640, 400), {x: 100, y: 0, w: 160, h: 160});
 });
 
 test('cropping moves intersecting layers into the smaller image and never persists redactions', () => {

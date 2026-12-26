@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CopyKey, Translator } from './i18n';
 import {
-  annotateTools, annotationColors, blobToCanvas, buildLayerDocument, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, cropAnnotations, cropBoxFromPoints, cropCanvasPng, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
-  detectRtl, distance, drawAnnotation, drawCropGuide, drawSelection, emptyAnnotationState, exportAnnotatedBasePng, exportAnnotatedPng, hitTestAnnotation, hitTestHandle,
+  adjustCrop, annotateTools, annotationColors, blobToCanvas, buildLayerDocument, clampAnnotationSize, clampOpacity, clampPoint, commitAnnotation, cropAnnotations, cropBoxFromPoints, cropCanvasPng, DEFAULT_ANNOTATION_OPACITY, DEFAULT_ANNOTATION_SIZE,
+  detectRtl, distance, drawAnnotation, drawCropGuide, drawSelection, emptyAnnotationState, exportAnnotatedBasePng, exportAnnotatedPng, hitTestAnnotation, hitTestCrop, hitTestHandle,
   layerDocumentBytes, MAX_ANNOTATION_SIZE, MAX_LAYER_BYTES, MIN_ANNOTATION_SIZE, moveAnnotation, nextStepNumber, normalizeLayerDocument, panScroll, readableInk, rectFromPoints, redoAnnotation,
   renderAnnotated, resizeAnnotation, undoAnnotation,
-  type AnnotateTool, type Annotation, type AnnotationLayerDocument, type AnnotationState, type Box, type Point, type SizeChoice,
+  type AnnotateTool, type Annotation, type AnnotationLayerDocument, type AnnotationState, type Box, type CropHandle, type Point, type SizeChoice,
 } from './annotate';
 import { SCREENSHOT_MAX_BYTES } from './library';
 import { Dialog, Notice } from './ui';
@@ -30,10 +30,12 @@ type Drag = {
   start: Point;
   tool: AnnotateTool;
   points: Point[];
-  mode?: 'draw' | 'move' | 'resize' | 'pan';
+  mode?: 'draw' | 'move' | 'resize' | 'pan' | 'crop-adjust';
   itemId?: string;
   handle?: import('./annotate').ResizeHandle;
   origin?: Annotation;
+  cropOrigin?: Box;
+  cropHandle?: CropHandle;
   startScrollLeft?: number;
   startScrollTop?: number;
 };
@@ -83,6 +85,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
   const [color, setColor] = useState<string>(annotationColors[0].value);
   const [size, setSize] = useState<SizeChoice>(DEFAULT_ANNOTATION_SIZE);
   const [fillShape, setFillShape] = useState(false);
+  const [keepLayers, setKeepLayers] = useState(true);
   const [opacity, setOpacity] = useState<number>(DEFAULT_ANNOTATION_OPACITY);
   const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -113,6 +116,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
     setOcrStatus('');
     setZoom(1);
     setFillShape(false);
+    setKeepLayers(true);
     setOpacity(DEFAULT_ANNOTATION_OPACITY);
     setSelectedId(null);
     setPanning(false);
@@ -168,7 +172,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
     // tools never paint selection chrome over the screenshot.
     const selected = tool === 'select' && selectedId ? state.items.find(item => item.id === selectedId) : null;
     if (selected) drawSelection(context, selected, image.width, image.height);
-    if (cropDraft || crop) drawCropGuide(context, cropDraft ?? crop!, image.width, image.height);
+    if (cropDraft || crop) drawCropGuide(context, cropDraft ?? crop!, image.width, image.height, tool === 'crop' && !cropDraft);
   }, [open, image, state.items, draft, selectedId, tool, crop, cropDraft]);
 
   const undo = useCallback(() => { setState(undoAnnotation); setSelectedId(null); setError(null); }, []);
@@ -308,7 +312,11 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
       return;
     }
     if (tool === 'crop') {
-      dragRef.current = { pointerId: event.pointerId, start: point, tool, points: [point], mode: 'draw' };
+      const handle = crop ? hitTestCrop(point, crop, Math.max(8, 12 / zoom)) : null;
+      dragRef.current = {
+        pointerId: event.pointerId, start: point, tool, points: [point],
+        mode: handle ? 'crop-adjust' : 'draw', cropOrigin: crop ?? undefined, cropHandle: handle ?? undefined,
+      };
       setCropDraft(null);
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
@@ -353,6 +361,10 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
       setState(current => ({ ...current, items: current.items.map(item => item.id === drag.itemId ? resizeAnnotation(drag.origin as Annotation, drag.handle!, point) : item) }));
       return;
     }
+    if (drag.mode === 'crop-adjust' && drag.cropOrigin && drag.cropHandle) {
+      setCrop(adjustCrop(drag.cropOrigin, drag.cropHandle, point.x - drag.start.x, point.y - drag.start.y, image.width, image.height));
+      return;
+    }
     if (drag.tool === 'crop') {
       setCropDraft(cropBoxFromPoints(drag.start, point, image.width, image.height));
       return;
@@ -389,6 +401,15 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
       return;
     }
     const endPoint = pointFromEvent(event);
+    if (drag.mode === 'crop-adjust') {
+      dragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      if (cancelled) setCrop(drag.cropOrigin ?? null);
+      else if (image && drag.cropOrigin && drag.cropHandle) {
+        setCrop(adjustCrop(drag.cropOrigin, drag.cropHandle, endPoint.x - drag.start.x, endPoint.y - drag.start.y, image.width, image.height));
+      }
+      return;
+    }
     if (drag.tool === 'crop') {
       dragRef.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
@@ -499,7 +520,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
         try { croppedBase = await cropCanvasPng(baseCanvas, crop); }
         finally { baseCanvas.width = 0; baseCanvas.height = 0; }
         const kept = cropAnnotations(state.items, crop, image.width, image.height);
-        if (layeredRef.current || kept.length) {
+        if (keepLayers && (layeredRef.current || kept.length)) {
           const layers = buildLayerDocument(kept, crop.w, crop.h);
           if (!layers || layerDocumentBytes(layers) > MAX_LAYER_BYTES) { setError('layersTooLarge'); return; }
           const croppedCanvas = await blobToCanvas(croppedBase);
@@ -511,8 +532,12 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
           }
           await onApply({ blob, width: crop.w, height: crop.h, base: croppedBase, layers });
         } else {
-          if (croppedBase.size > SCREENSHOT_MAX_BYTES) { setError('annotatedTooLarge'); return; }
-          await onApply({ blob: croppedBase, width: crop.w, height: crop.h });
+          const croppedCanvas = await blobToCanvas(croppedBase);
+          let blob: Blob;
+          try { blob = kept.length ? await exportAnnotatedPng(croppedCanvas, kept) : croppedBase; }
+          finally { croppedCanvas.width = 0; croppedCanvas.height = 0; }
+          if (blob.size > SCREENSHOT_MAX_BYTES) { setError('annotatedTooLarge'); return; }
+          await onApply({ blob, width: crop.w, height: crop.h });
         }
         return;
       }
@@ -525,7 +550,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
       // already layered or has drawable marks. Redactions are baked into the
       // private base PNG and never stored as editable layer marks.
       const hasDrawableMarks = state.items.some(item => item.type !== 'redact');
-      if (layeredRef.current || hasDrawableMarks) {
+      if (keepLayers && (layeredRef.current || hasDrawableMarks)) {
         const layers = buildLayerDocument(state.items, image.width, image.height);
         if (!layers) {
           setError('annotateExportError');
@@ -782,7 +807,14 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
         </div>
 
         <footer className="annotator-foot">
-          <p className="field-hint">{t(applyHint)}</p>
+          <div className="annotator-save-options">
+            <label className="layer-save-choice">
+              <input type="checkbox" checked={keepLayers} onChange={event => setKeepLayers(event.target.checked)} disabled={applying} />
+              <span>{t('keepEditableLayers')}</span>
+            </label>
+            <p className="field-hint">{t(keepLayers ? 'editableLayerSaveHint' : 'flatOnlySaveHint')}</p>
+            <p className="field-hint">{t(applyHint)}</p>
+          </div>
           <div className="annotator-actions">
             <button type="button" className="button ghost" onClick={onCancel} disabled={applying}>{t('cancel')}</button>
             <button type="button" className="button primary" onClick={() => void apply()} disabled={!canApply}>

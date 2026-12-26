@@ -305,6 +305,7 @@ function drawText(ctx: CanvasRenderingContext2D, item: Extract<Annotation, { typ
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+export type CropHandle = 'move' | 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
 export function cropBoxFromPoints(a: Point, b: Point, width: number, height: number): Box | null {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8
@@ -327,7 +328,35 @@ export function cropAnnotations(items: Annotation[], crop: Box, width: number, h
   }).map(item => moveAnnotation(item, -crop.x, -crop.y) as PersistedAnnotation);
 }
 
-export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: number, height: number) {
+export function hitTestCrop(point: Point, crop: Box, radius: number): CropHandle | null {
+  const x2 = crop.x + crop.w; const y2 = crop.y + crop.h;
+  const handles: Array<[CropHandle, Point]> = [
+    ['nw', { x: crop.x, y: crop.y }], ['ne', { x: x2, y: crop.y }],
+    ['sw', { x: crop.x, y: y2 }], ['se', { x: x2, y: y2 }],
+    ['n', { x: crop.x + crop.w / 2, y: crop.y }], ['s', { x: crop.x + crop.w / 2, y: y2 }],
+    ['w', { x: crop.x, y: crop.y + crop.h / 2 }], ['e', { x: x2, y: crop.y + crop.h / 2 }],
+  ];
+  for (const [handle, center] of handles) {
+    if (Math.abs(point.x - center.x) <= radius && Math.abs(point.y - center.y) <= radius) return handle;
+  }
+  return point.x >= crop.x && point.x <= x2 && point.y >= crop.y && point.y <= y2 ? 'move' : null;
+}
+
+export function adjustCrop(crop: Box, handle: CropHandle, dx: number, dy: number, width: number, height: number): Box {
+  const deltaX = Math.round(dx); const deltaY = Math.round(dy);
+  if (handle === 'move') return {
+    ...crop, x: Math.max(0, Math.min(width - crop.w, crop.x + deltaX)),
+    y: Math.max(0, Math.min(height - crop.h, crop.y + deltaY)),
+  };
+  const x2 = crop.x + crop.w; const y2 = crop.y + crop.h;
+  const left = handle.includes('w') ? Math.max(0, Math.min(x2 - 8, crop.x + deltaX)) : crop.x;
+  const right = handle.includes('e') ? Math.min(width, Math.max(left + 8, x2 + deltaX)) : x2;
+  const top = handle.includes('n') ? Math.max(0, Math.min(y2 - 8, crop.y + deltaY)) : crop.y;
+  const bottom = handle.includes('s') ? Math.min(height, Math.max(top + 8, y2 + deltaY)) : y2;
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: number, height: number, handles = false) {
   ctx.save();
   ctx.fillStyle = 'rgba(17, 24, 39, .55)';
   ctx.fillRect(0, 0, width, crop.y);
@@ -338,6 +367,20 @@ export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: n
   ctx.lineWidth = Math.max(2, Math.min(width, height) * .003);
   ctx.setLineDash([10, 5]);
   ctx.strokeRect(crop.x + 1, crop.y + 1, crop.w - 2, crop.h - 2);
+  if (handles) {
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2563eb';
+    const x2 = crop.x + crop.w; const y2 = crop.y + crop.h;
+    for (const [x, y] of [
+      [crop.x, crop.y], [x2, crop.y], [crop.x, y2], [x2, y2],
+      [crop.x + crop.w / 2, crop.y], [crop.x + crop.w / 2, y2],
+      [crop.x, crop.y + crop.h / 2], [x2, crop.y + crop.h / 2],
+    ]) {
+      ctx.fillRect(x - 5, y - 5, 10, 10);
+      ctx.strokeRect(x - 5, y - 5, 10, 10);
+    }
+  }
   ctx.restore();
 }
 

@@ -18,6 +18,7 @@ export type ShareRow = {
   recipient_email: string;
   recipient_status: AccountStatus;
   shared_at: string;
+  share_layers?: boolean;
 };
 
 export const libraryFilters: LibraryFilter[] = ['all', 'mine', 'incoming', 'outgoing'];
