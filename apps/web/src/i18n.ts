@@ -4,6 +4,9 @@ const en = {
   // Brand and global chrome
   title: 'Shasha',
   brandTag: 'Private library',
+  buildLabel: 'Build',
+  buildBranch: 'Branch',
+  buildLocalChanges: 'Includes local changes',
   tagline: 'Your screenshots and text, together.',
   intro: 'Capture or paste on one device, then open your private library on another. No network setup or firewall rules are needed.',
   secure: 'Private by default',
@@ -452,6 +455,9 @@ export type Translator = (key: CopyKey, vars?: Record<string, string | number>) 
 const ar: Record<CopyKey, string> = {
   title: 'شاشة',
   brandTag: 'مكتبة خاصة',
+  buildLabel: 'الإصدار',
+  buildBranch: 'الفرع',
+  buildLocalChanges: 'يتضمن تغييرات محلية',
   tagline: 'لقطات شاشتك ونصوصك في مكان واحد.',
   intro: 'التقط المحتوى أو الصقه على جهاز، ثم افتح مكتبتك الخاصة من جهاز آخر. من دون إعداد شبكة أو قواعد جدار حماية.',
   secure: 'خاص بشكل افتراضي',

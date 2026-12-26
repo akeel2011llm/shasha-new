@@ -248,6 +248,23 @@ html[dir="rtl"] .eyebrow { letter-spacing: 0; }
 .brand-copy strong { font-size: 21px; font-weight: 800; letter-spacing: -.05em; }
 .brand-copy strong span { color: var(--blue); }
 .brand-copy small { margin-top: 4px; color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.build-indicator { position: relative; margin-block-start: 4px; font-size: 10px; color: var(--muted); }
+.build-indicator summary { cursor: pointer; white-space: nowrap; }
+.build-indicator__details {
+  position: absolute;
+  z-index: 20;
+  inset-inline-start: 0;
+  margin-block-start: 6px;
+  width: max-content;
+  max-width: min(260px, 68vw);
+  padding: 8px 10px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
 .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-inline-start: auto; }
 
