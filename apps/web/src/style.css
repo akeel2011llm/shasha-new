@@ -709,6 +709,11 @@ textarea { resize: vertical; line-height: 1.65; }
 .annotator-canvas.tool-pen, .annotator-canvas.tool-highlight { cursor: crosshair; }
 .annotator-canvas.tool-text, .annotator-canvas.tool-step { cursor: copy; }
 .annotator-canvas.tool-select { cursor: default; }
+.crop-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: 100%; }
+.crop-controls > .field-hint { flex-basis: 100%; margin: 0; }
+.crop-field { display: grid; gap: 3px; min-width: 72px; color: var(--muted); font-size: 11px; }
+.crop-field input { width: 82px; min-height: 34px; padding-inline: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.crop-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .annotator-stage.is-space-held .annotator-canvas,
 .annotator-stage.is-panning .annotator-canvas { cursor: grab; }
 .annotator-stage.is-panning .annotator-canvas { cursor: grabbing; }

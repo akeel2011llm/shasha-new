@@ -3,7 +3,7 @@
 // changes their meaning. Rendering is flattened to PNG for saving; redaction
 // is applied directly to the source pixels before annotations are drawn.
 
-export type AnnotateTool = 'select' | 'arrow' | 'rect' | 'ellipse' | 'pen' | 'highlight' | 'text' | 'step' | 'redact';
+export type AnnotateTool = 'select' | 'crop' | 'arrow' | 'rect' | 'ellipse' | 'pen' | 'highlight' | 'text' | 'step' | 'redact';
 export type SizeChoice = number;
 export type Point = { x: number; y: number };
 
@@ -125,7 +125,7 @@ export const annotationColors = [
   { key: 'white', value: '#ffffff' },
 ] as const;
 
-export const annotateTools: AnnotateTool[] = ['select', 'arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step', 'redact'];
+export const annotateTools: AnnotateTool[] = ['select', 'crop', 'arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step', 'redact'];
 export const HISTORY_LIMIT = 50;
 
 export function emptyAnnotationState(): AnnotationState {
@@ -305,6 +305,41 @@ function drawText(ctx: CanvasRenderingContext2D, item: Extract<Annotation, { typ
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+
+export function cropBoxFromPoints(a: Point, b: Point, width: number, height: number): Box | null {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8
+    || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return null;
+  const left = Math.max(0, Math.min(width, Math.floor(Math.min(a.x, b.x))));
+  const top = Math.max(0, Math.min(height, Math.floor(Math.min(a.y, b.y))));
+  const right = Math.max(0, Math.min(width, Math.ceil(Math.max(a.x, b.x))));
+  const bottom = Math.max(0, Math.min(height, Math.ceil(Math.max(a.y, b.y))));
+  return right - left >= 8 && bottom - top >= 8 ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+}
+
+export function cropAnnotations(items: Annotation[], crop: Box, width: number, height: number): PersistedAnnotation[] {
+  return items.filter((item): item is PersistedAnnotation => {
+    if (item.type === 'redact') return false; // baked into the cropped base, never persisted
+    if (item.type === 'text') return item.x >= crop.x && item.x < crop.x + crop.w
+      && item.y >= crop.y && item.y < crop.y + crop.h;
+    const box = annotationBox(item, width, height);
+    return box.x < crop.x + crop.w && box.y < crop.y + crop.h
+      && box.x + box.w > crop.x && box.y + box.h > crop.y;
+  }).map(item => moveAnnotation(item, -crop.x, -crop.y) as PersistedAnnotation);
+}
+
+export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: number, height: number) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(17, 24, 39, .55)';
+  ctx.fillRect(0, 0, width, crop.y);
+  ctx.fillRect(0, crop.y, crop.x, crop.h);
+  ctx.fillRect(crop.x + crop.w, crop.y, width - crop.x - crop.w, crop.h);
+  ctx.fillRect(0, crop.y + crop.h, width, height - crop.y - crop.h);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(2, Math.min(width, height) * .003);
+  ctx.setLineDash([10, 5]);
+  ctx.strokeRect(crop.x + 1, crop.y + 1, crop.w - 2, crop.h - 2);
+  ctx.restore();
+}
 
 export function annotationBox(item: Annotation, width: number, height: number): Box {
   const pad = Math.max(6, Math.min(width, height) * 0.008);
@@ -580,4 +615,23 @@ export async function exportAnnotatedPng(source: HTMLCanvasElement, items: Annot
 
 export async function exportAnnotatedBasePng(source: HTMLCanvasElement, items: Annotation[]): Promise<Blob> {
   return exportCanvasPng(source, context => renderAnnotatedBase(context, source, items, source.width, source.height));
+}
+
+export async function cropCanvasPng(source: HTMLCanvasElement, crop: Box): Promise<Blob> {
+  const area = cropBoxFromPoints({ x: crop.x, y: crop.y }, { x: crop.x + crop.w, y: crop.y + crop.h }, source.width, source.height);
+  if (!area || area.x !== crop.x || area.y !== crop.y || area.w !== crop.w || area.h !== crop.h) throw new Error('invalid-crop');
+  const canvas = document.createElement('canvas');
+  canvas.width = area.w;
+  canvas.height = area.h;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('crop-failed');
+    context.drawImage(source, area.x, area.y, area.w, area.h, 0, 0, area.w, area.h);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(value => value ? resolve(value) : reject(new Error('crop-failed')), 'image/png');
+    });
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

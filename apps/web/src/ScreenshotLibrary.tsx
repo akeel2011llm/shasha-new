@@ -17,7 +17,7 @@ import { ConfirmDialog, Dialog, EmptyState, FilterChips, Icon, LoadingBlock, Not
 const screenshotsReady = import.meta.env.VITE_SCREENSHOT_READY === 'true';
 
 type PreviewState = { blob: Blob; url: string; layered?: LayeredPayload };
-type AnnotatingState = { source: Blob; item?: ScreenshotPreview; layers: AnnotationLayerDocument | null };
+type AnnotatingState = { source: Blob; item?: ScreenshotPreview; layers: AnnotationLayerDocument | null; initialTool?: 'crop' };
 
 export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortcutRequest, onShortcutHandled, incomingImport, onImportHandled }: {
   lang: Language;
@@ -100,8 +100,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       if (!mounted.current) return;
       const incoming = rows.data as ScreenshotItem[];
       const cached = itemsRef.current;
-      // Rows replaced in place keep the same object path, so they are marked
-      // for a forced re-download while the new metadata is being loaded.
+      // Force a fresh download after replacement, including if the server
+      // responds before a newly staged object path appears in this query.
       const forced = refreshIds.current;
       refreshIds.current = new Set();
       consumedForced = forced;
@@ -282,7 +282,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     });
   }
 
-  async function openExistingEditor(item: ScreenshotPreview) {
+  async function openExistingEditor(item: ScreenshotPreview, initialTool?: 'crop') {
     if (item.owner_id !== userId || busy || !supabase) return;
     setBusy('open');
     setError(null);
@@ -300,12 +300,12 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         if (!layers) throw new Error('invalid-layers');
         const baseFile = await supabase.storage.from('shasha-media').download(`${item.object_path}/base`);
         if (baseFile.error || !baseFile.data) throw new Error('base-download');
-        setAnnotating({ source: baseFile.data, item, layers });
+        setAnnotating({ source: baseFile.data, item, layers, initialTool });
       } else {
         const response = await fetch(item.url);
         if (!response.ok) throw new Error('download');
         const blob = await response.blob();
-        setAnnotating({ source: blob, item, layers: null });
+        setAnnotating({ source: blob, item, layers: null, initialTool });
       }
       setSelectedId(null);
     } catch {
@@ -686,9 +686,12 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                     className="button secondary"
                     onClick={() => void openExistingEditor(selected)}
                     disabled={busy !== null}
-                  >
-                    <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('annotate')}
-                  </button>
+                   >
+                     <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('annotate')}
+                   </button>
+                   <button type="button" className="button secondary" onClick={() => void openExistingEditor(selected, 'crop')} disabled={busy !== null}>
+                     {t('cropScreenshot')}
+                   </button>
                   <p className="field-hint">{t(saveMode === 'replace' ? 'replaceOriginalHint' : 'saveAsCopyHint')}</p>
                 </section>
               )}
@@ -739,6 +742,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         open={!!annotating}
         source={annotating?.source ?? null}
         initialLayers={annotating?.layers ?? null}
+        initialTool={annotating?.initialTool}
         applyLabel={annotating?.item && saveMode === 'replace' ? 'replaceOriginal' : 'applyAnnotations'}
         applyHint={!annotating?.item ? 'previewSaveModeNote' : saveMode === 'replace' ? 'applyReplaceHint' : 'applyCopyHint'}
         onCancel={() => setAnnotating(null)}

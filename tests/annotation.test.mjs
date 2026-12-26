@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildLayerDocument, clampAnnotationSize, commitAnnotation, detectRtl, emptyAnnotationState, layerDocumentBytes,
+  buildLayerDocument, clampAnnotationSize, commitAnnotation, cropAnnotations, cropBoxFromPoints, detectRtl, emptyAnnotationState, layerDocumentBytes,
   nextStepNumber, normalizeLayerDocument, panScroll, readableInk, rectFromPoints, redoAnnotation, undoAnnotation,
 } from '../apps/web/src/annotate.ts';
 
@@ -63,6 +63,32 @@ test('space-drag panning follows the pointer in both axes', () => {
   assert.deepEqual(panScroll(100, 200, 30, 40), {left: 70, top: 160});
   assert.deepEqual(panScroll(100, 200, -30, -40), {left: 130, top: 240});
   assert.deepEqual(panScroll(0, 0, 25, -15), {left: -25, top: 15});
+});
+
+test('crop bounds are integer pixels, clamped, and reject empty or tiny areas', () => {
+  assert.deepEqual(cropBoxFromPoints({x: 610.2, y: 390.9}, {x: 99.8, y: 24.1}, 640, 400), {x: 99, y: 24, w: 512, h: 367});
+  assert.deepEqual(cropBoxFromPoints({x: -50, y: -10}, {x: 900, y: 500}, 640, 400), {x: 0, y: 0, w: 640, h: 400});
+  assert.equal(cropBoxFromPoints({x: 1, y: 1}, {x: 4, y: 4}, 640, 400), null);
+  assert.equal(cropBoxFromPoints({x: NaN, y: 1}, {x: 50, y: 40}, 640, 400), null);
+});
+
+test('cropping moves intersecting layers into the smaller image and never persists redactions', () => {
+  const area = {x: 100, y: 40, w: 160, h: 120};
+  const items = [
+    {id: 'r', type: 'redact', x: 110, y: 50, w: 20, h: 20},
+    {id: 'a', type: 'arrow', from: {x: 110, y: 60}, to: {x: 220, y: 120}, color: '#e5484d', size: 4},
+    {id: 'p', type: 'pen', points: [{x: 110, y: 50}, {x: 120, y: 60}], color: '#2563eb', size: 2},
+    {id: 't', type: 'text', x: 150, y: 80, text: 'private', color: '#111827', size: 3, rtl: false},
+    {id: 'outside', type: 'text', x: 30, y: 80, text: 'remove me', color: '#111827', size: 3, rtl: false},
+    {id: 'edge', type: 'rect', x: 250, y: 150, w: 20, h: 20, color: '#e5484d', size: 2},
+  ];
+  const cropped = cropAnnotations(items, area, 640, 400);
+  assert.deepEqual(cropped.map(mark => mark.id), ['a', 'p', 't', 'edge']);
+  assert.deepEqual(cropped[0].from, {x: 10, y: 20});
+  assert.deepEqual(cropped[1].points, [{x: 10, y: 10}, {x: 20, y: 20}]);
+  assert.deepEqual({x: cropped[2].x, y: cropped[2].y}, {x: 50, y: 40});
+  assert.deepEqual({x: cropped[3].x, y: cropped[3].y}, {x: 150, y: 110});
+  assert.equal(buildLayerDocument(cropped, area.w, area.h)?.items.length, 4);
 });
 
 test('editable layer documents keep drawable marks and omit baked redactions', () => {

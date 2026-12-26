@@ -1,6 +1,13 @@
 # Shasha | Project status
 
-Updated 25 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
+Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
+
+## 26 December 2026 — screenshot crop and web rollout
+
+- Added owner-only **Crop screenshot** in Details and a Crop tool in the annotation editor. Drag to choose a pixel area or enter left/top/width/height by keyboard; Reset crop restores the full view. Crop is preview-only until Apply, then follows the existing Account preference (new private copy by default, or explicit confirmation before replacing the original). Shared recipients cannot crop an item they do not own.
+- Cropping an annotated image first bakes redactions into its private base, crops the safe pixels, then translates intersecting editable marks into the cropped image and exports a matching flattened PNG and layer document. The cropped screenshot does not retain original out-of-frame pixels. Tiny/empty selections are rejected; cancel makes no save.
+- Verification before deployment: `npm test` 57/57, typecheck and build pass. Local browser QA with intercepted network responses passed 137 general checks plus 21 crop-specific checks (flat and layered saves, confirmed replacement, stable ID, Arabic RTL mobile). This is **stubbed QA**, not a live user-session test; actual Storage and extension capture still require observation.
+- Public web deployment and live URL checks: pending at time of writing. The updated backend is already live as described below. No hosted backup/PITR is configured, so a true data recovery demonstration is still a release gap.
 
 ## 25 December 2026 — staged upload function deployed
 
