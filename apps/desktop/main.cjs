@@ -2,18 +2,22 @@
 const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, safeStorage, Tray } = require('electron');
 const { createServer } = require('node:http');
 const { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } = require('node:fs');
+const { writeFile } = require('node:fs/promises');
 const { resolve, extname, sep } = require('node:path');
 const { shortcut, captureBindings, DEFAULT_BINDINGS, nextClipboard, readableClipboard } = require('./policy.cjs');
 const { selectSource, captureForeground } = require('./capture.cjs');
 
-const root = resolve(__dirname, 'assets/web');
-const appTitle = `Shasha for Windows v${app.getVersion()}`;
+const captureOnly = require('./package.json').shashaCaptureOnly === true;
+const root = captureOnly ? resolve(process.resourcesPath, 'web') : resolve(__dirname, 'assets/web');
+const localCsp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const appTitle = `${captureOnly ? 'Shasha Capture' : 'Shasha'} for Windows v${app.getVersion()}`;
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.woff2': 'font/woff2' };
 let server, origin, window, tray, clipboardTimer = null, lastText = '', status;
 let captureKeys = new Map(), captureSettings = { enabled: false, bindings: DEFAULT_BINDINGS }, shortcutError = null;
 let quitting = false, captureRequest = null, workspaceOwner = null, arabic = false;
 let trayHintShown = false, closePrompt = false, rendererReady = false;
+let localPng = null, savePending = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.on('second-instance', () => showWindow());
@@ -76,8 +80,8 @@ function updateStatus(error = null) {
         click: item => {
           if (!setCaptureSettings(item.checked, captureSettings.bindings)) showWindow();
         } },
-      { type: 'separator' },
-      { label: status.clipboard ? text('Pause clipboard monitoring', 'إيقاف مراقبة الحافظة مؤقتاً') : text('Clipboard monitoring off', 'مراقبة الحافظة متوقفة'), enabled: status.clipboard, click: stopClipboard },
+      ...(!captureOnly ? [{ type: 'separator' },
+        { label: status.clipboard ? text('Pause clipboard monitoring', 'إيقاف مراقبة الحافظة مؤقتاً') : text('Clipboard monitoring off', 'مراقبة الحافظة متوقفة'), enabled: status.clipboard, click: stopClipboard }] : []),
       { type: 'separator' },
       { label: text('Exit…', 'خروج…'), click: () => void askHowToClose() },
     ]));
@@ -144,7 +148,7 @@ function stopClipboard() {
 }
 
 async function chooseCapture(action = 'picker') {
-  if (!rendererReady || closePrompt || quitting || !window || window.isDestroyed()) return false;
+  if (!rendererReady || closePrompt || savePending || quitting || !window || window.isDestroyed()) return false;
   if (captureRequest) return true;
   const request = new AbortController();
   captureRequest = request;
@@ -152,6 +156,7 @@ async function chooseCapture(action = 'picker') {
     let png = action === 'window' ? await captureForeground(window, request.signal) : null;
     if (!png && !request.signal.aborted) png = await selectSource(window, appTitle, arabic, request.signal);
     if (!request.signal.aborted && png && !window.isDestroyed()) {
+      if (captureOnly) localPng = png;
       showWindow();
       window.webContents.send('desktop:capture-result', png);
       updateStatus();
@@ -172,6 +177,25 @@ async function chooseCapture(action = 'picker') {
   } finally {
     captureRequest = null;
   }
+}
+
+async function saveLocalCapture() {
+  if (!captureOnly || !localPng || savePending) return 'unavailable';
+  savePending = true;
+  const png = localPng;
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const result = await dialog.showSaveDialog(window, {
+      title: text('Save screenshot', 'حفظ لقطة الشاشة'),
+      defaultPath: resolve(app.getPath('pictures'), `Shasha-${stamp}.png`),
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+    });
+    if (result.canceled || !result.filePath || quitting) return 'cancelled';
+    if (extname(result.filePath).toLowerCase() !== '.png') return 'unavailable';
+    await writeFile(result.filePath, png);
+    return 'saved';
+  } catch { return 'unavailable'; }
+  finally { savePending = false; }
 }
 
 function setWorkspaceOwner(owner) {
@@ -225,7 +249,7 @@ async function startServer() {
       const bytes = readFileSync(actual);
       response.writeHead(200, { 'Content-Type': `${contentTypes[extname(actual)] ?? 'application/octet-stream'}; charset=utf-8`,
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'self' https://*.supabase.co https://challenges.cloudflare.com; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; img-src 'self' data: blob: https://challenges.cloudflare.com; connect-src 'self' https://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+        'Content-Security-Policy': captureOnly ? localCsp : "default-src 'self' https://*.supabase.co https://challenges.cloudflare.com; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; img-src 'self' data: blob: https://challenges.cloudflare.com; connect-src 'self' https://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
       response.end(request.method === 'HEAD' ? undefined : bytes);
     } catch { response.writeHead(404).end(); }
   });
@@ -246,12 +270,14 @@ app.whenReady().then(async () => {
     width: 1200, height: 820, minWidth: 375, minHeight: 520,
     show: false, autoHideMenuBar: true, title: appTitle,
     webPreferences: { preload: resolve(__dirname, 'preload.cjs'), contextIsolation: true,
-      nodeIntegration: false, sandbox: true, webSecurity: true, additionalArguments: [`--shasha-version=${app.getVersion()}`] },
+      nodeIntegration: false, sandbox: true, webSecurity: true,
+      additionalArguments: [`--shasha-version=${app.getVersion()}`, ...(captureOnly ? ['--shasha-capture-only'] : [])] },
   });
   window.on('page-title-updated', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(origin + '/')) event.preventDefault(); });
   window.webContents.on('render-process-gone', () => {
+    localPng = null;
     rendererReady = false;
     captureRequest?.abort();
     setWorkspaceOwner(null);
@@ -259,6 +285,7 @@ app.whenReady().then(async () => {
   });
   window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
+      localPng = null;
       rendererReady = false;
       captureRequest?.abort();
       setWorkspaceOwner(null);
@@ -266,7 +293,7 @@ app.whenReady().then(async () => {
     }
   });
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback) =>
-    callback(contents === window.webContents && permission === 'clipboard-sanitized-write'));
+    callback(!captureOnly && contents === window.webContents && permission === 'clipboard-sanitized-write'));
   window.on('close', event => { if (!quitting) { event.preventDefault(); void askHowToClose(); } });
   window.on('minimize', hideToTray);
   tray = new Tray(resolve(__dirname, 'assets/tray.png'));
@@ -282,17 +309,19 @@ app.whenReady().then(async () => {
     return status;
   });
   ipcMain.handle('desktop:close', event => senderAllowed(event) ? askHowToClose() : undefined);
+  ipcMain.handle('desktop:save-local', event => senderAllowed(event) ? saveLocalCapture() : 'unavailable');
+  ipcMain.handle('desktop:discard-local', event => { if (senderAllowed(event)) localPng = null; });
   ipcMain.handle('desktop:workspace', (event, owner, language) => {
     if (!senderAllowed(event) || (owner !== null && (typeof owner !== 'string' || !/^[a-f0-9-]{36}$/i.test(owner)))) return;
     arabic = language === 'ar';
-    setWorkspaceOwner(owner);
+    if (!captureOnly) setWorkspaceOwner(owner);
     updateStatus();
   });
   ipcMain.handle('desktop:choose-capture', event => senderAllowed(event) ? chooseCapture() : false);
   ipcMain.handle('desktop:capture', (event, enabled, bindings) =>
     senderAllowed(event) && setCaptureSettings(enabled, bindings));
   ipcMain.handle('desktop:clipboard', (event, enabled) => {
-    if (!senderAllowed(event) || typeof enabled !== 'boolean') return false;
+    if (captureOnly || !senderAllowed(event) || typeof enabled !== 'boolean') return false;
     if (!enabled) { stopClipboard(); return true; }
     if (!workspaceOwner) return false;
     if (!clipboardTimer) {
@@ -308,21 +337,21 @@ app.whenReady().then(async () => {
     return true;
   });
   ipcMain.handle('desktop:auth-read', (event, key) => {
-    if (!senderAllowed(event) || !authKey(key) || !safeStorage.isEncryptionAvailable()) return null;
+    if (captureOnly || !senderAllowed(event) || !authKey(key) || !safeStorage.isEncryptionAvailable()) return null;
     try {
       const value = readAuth()[key];
       return typeof value === 'string' ? safeStorage.decryptString(Buffer.from(value, 'base64')) : null;
     } catch { return null; }
   });
   ipcMain.handle('desktop:auth-write', (event, key, value) => {
-    if (!senderAllowed(event) || !authKey(key) || typeof value !== 'string' || Buffer.byteLength(value, 'utf8') > 262_144
+    if (captureOnly || !senderAllowed(event) || !authKey(key) || typeof value !== 'string' || Buffer.byteLength(value, 'utf8') > 262_144
       || !safeStorage.isEncryptionAvailable()) throw new Error('Secure storage unavailable');
     const data = readAuth();
     data[key] = safeStorage.encryptString(value).toString('base64');
     writeAuth(data);
   });
   ipcMain.handle('desktop:auth-remove', (event, key) => {
-    if (!senderAllowed(event) || !authKey(key)) return;
+    if (captureOnly || !senderAllowed(event) || !authKey(key)) return;
     const data = readAuth();
     delete data[key];
     writeAuth(data);

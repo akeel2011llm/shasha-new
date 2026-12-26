@@ -12,9 +12,12 @@ export type DesktopStatus = {
 };
 export type DesktopBridge = {
   version?: string;
+  captureOnly?: boolean;
   setWorkspace: (owner: string | null, language: Language) => Promise<void>;
   chooseCapture: () => Promise<boolean>;
   requestClose: () => Promise<void>;
+  saveLocalCapture: () => Promise<'saved' | 'cancelled' | 'unavailable'>;
+  discardLocalCapture: () => Promise<void>;
   setCapture: (enabled: boolean, bindings: CaptureShortcuts) => Promise<boolean>;
   setClipboard: (enabled: boolean) => Promise<boolean>;
   getStatus: () => Promise<DesktopStatus | null>;

@@ -133,6 +133,7 @@ export function App() {
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [localDesktopCapture, setLocalDesktopCapture] = useState<Blob | null>(null);
   const [localDesktopUrl, setLocalDesktopUrl] = useState<string | null>(null);
+  const [localSaveStatus, setLocalSaveStatus] = useState<'saving' | 'saved' | 'unavailable' | null>(null);
   const [clipboardResult, setClipboardResult] = useState<'saved' | 'error' | null>(null);
   const desktopAllowed = useRef(false);
   const clipboardSaving = useRef(false);
@@ -160,6 +161,7 @@ export function App() {
     const offCapture = client.onCapture(bytes => {
       const blob = desktopCaptureBlob(bytes);
       if (blob && !desktopAllowed.current) {
+        setLocalSaveStatus(null);
         setLocalDesktopCapture(blob);
       } else if (blob) {
         setMenuOpen(false);
@@ -202,6 +204,21 @@ export function App() {
   async function setDesktopCapture(enabled: boolean) {
     if (desktop && desktopStatus) await desktop.setCapture(enabled, desktopStatus.bindings);
   }
+  async function saveWindowsCapture() {
+    if (!desktop || localSaveStatus === 'saving') return;
+    setLocalSaveStatus('saving');
+    try {
+      const result = await desktop.saveLocalCapture();
+      setLocalSaveStatus(result === 'cancelled' ? null : result);
+    } catch { setLocalSaveStatus('unavailable'); }
+  }
+
+  function discardWindowsCapture() {
+    void desktop?.discardLocalCapture();
+    setLocalDesktopCapture(null);
+    setLocalSaveStatus(null);
+  }
+
   async function setDesktopClipboard(enabled: boolean) {
     if (!desktop || !canUseWorkspace) return;
     const ok = await desktop.setClipboard(enabled);
@@ -504,6 +521,7 @@ export function App() {
           {desktop && (
             <section className="desktop-local-panel panel">
               <h2>{t('desktopActiveKeys')}</h2>
+              {desktop.captureOnly && <p>{t('desktopCaptureOnlyHint')}</p>}
               <p>
                 <kbd dir="ltr">{formatShortcut((desktopStatus?.bindings ?? shortcuts).capture)}</kbd> {t('desktopActiveWindow')} ·{' '}
                 <kbd dir="ltr">{formatShortcut((desktopStatus?.bindings ?? shortcuts).assisted)}</kbd> {t('desktopChooseCapture')}
@@ -524,16 +542,28 @@ export function App() {
                   assisted: { ...desktopStatus.bindings.assisted, ctrl: !desktopStatus.bindings.assisted.ctrl },
                 })}>{t('desktopAlternateShortcuts')}</button>
               )}
+              {desktop.captureOnly && (
+                <button className="button secondary" type="button" onClick={() => void desktop?.chooseCapture()}>
+                  {t('desktopChooseCapture')}
+                </button>
+              )}
               {localDesktopUrl && (
                 <div className="desktop-local-preview">
                   <img src={localDesktopUrl} alt={t('desktopLocalPreview')} />
-                  <p>{t('desktopLocalPreviewHint')}</p>
-                  <button className="button secondary" type="button" onClick={() => setLocalDesktopCapture(null)}>{t('discard')}</button>
+                  <p>{t(desktop.captureOnly ? 'desktopCaptureOnlyPreview' : 'desktopLocalPreviewHint')}</p>
+                  {desktop.captureOnly && (
+                    <button className="button primary" type="button" onClick={() => void saveWindowsCapture()}
+                      disabled={localSaveStatus === 'saving'}>{t('desktopSavePng')}</button>
+                  )}
+                  <button className="button secondary" type="button" onClick={discardWindowsCapture}
+                    disabled={localSaveStatus === 'saving'}>{t('discard')}</button>
+                  {localSaveStatus === 'saved' && <p role="status">{t('desktopLocalSaved')}</p>}
+                  {localSaveStatus === 'unavailable' && <p role="alert">{t('desktopLocalSaveError')}</p>}
                 </div>
               )}
             </section>
           )}
-          {boot ? (
+          {desktop?.captureOnly ? null : boot ? (
             <main className="center-shell"><LoadingBlock label={t('checking')} /></main>
           ) : !session ? (
             <SignIn lang={lang} t={t} online={online} />

@@ -1,4 +1,18 @@
-# Shasha Windows pilot (not published)
+# Shasha Windows pilots
+
+## Windows Capture (downloadable pilot)
+
+`npm run pack:capture -w @shasha/desktop` builds the unsigned Windows x64
+portable **Shasha Capture** EXE (`Shasha-Windows-Capture-0.1.4-x64.exe`). This
+version has no cloud configuration, sign-in, or clipboard sync. It captures a
+Windows app or display on demand, previews the image, and only writes a PNG
+after the user picks its location. Global shortcuts and the tray settings
+carry over across launches of this pilot. It uses its own Windows profile
+alongside the cloud-enabled pilot. The build clears the previous archive and
+excludes `assets/web` from `app.asar`, so the cloud-enabled UI and its
+configuration cannot leak into the capture-only package.
+
+## Cloud-enabled pilot (not published)
 
 This is an **unsigned Windows x64 portable pilot**, not a generally available
 installer. It bundles the existing React web UI behind a loopback-only local
@@ -17,7 +31,7 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-Pilot-0.1.3-x64.exe` is intentionally
+The output `build/desktop/Shasha-Windows-Pilot-0.1.4-x64.exe` is intentionally
 ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
 deploy it** until sign-in, ordinary-user network sync, native capture, consent,
 tray behavior, installer/update rollback, security, and Windows tests pass and
@@ -48,7 +62,7 @@ Windows SmartScreen and should not be presented as verified or signed.
 - **X** and **Exit…** offer **Keep in tray**, **Quit completely**, or **Cancel**.
   Minimize goes straight to the notification area (check the hidden icons arrow
   if needed). Click the tray icon to reopen. The window title and tray show the
-  Windows version. The header also displays **Windows v0.1.3**; expand it
+  Windows version. Expand the version badge
   for the source revision and branch.
   No auto-start, remote capture, clipboard writing, or invisible background
   installation is configured.
@@ -59,6 +73,15 @@ Windows SmartScreen and should not be presented as verified or signed.
   operation. There is no E2EE claim.
 
 ## Tests and known blockers
+
+The exact unsigned capture-only portable EXE passed an isolated Windows smoke
+test: no sign-in shell or cloud bundle was present, shortcut opt-in persisted
+across relaunch, **X** then **Keep in tray** hid the app, **Alt+Shift+S** while
+hidden captured a foreground WinForms fixture and showed a green preview,
+**Alt+Shift+A** opened the picker, **Save PNG** wrote the chosen file with the
+fixture pixels, **Discard** cleared it, and **Quit completely** exited. The
+unsigned EXE may trigger Windows SmartScreen. The capture-only pilot has no
+signing certificate, updater, or auto-start.
 
 `npm test` exercises shortcut validation and clipboard size/deduplication.
 Local Windows smoke checks in v0.1.1 verified an app window capture, full
