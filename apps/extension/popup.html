@@ -16,7 +16,7 @@
       </div>
     </header>
 
-    <p class="popup__intro">Capture a scrolling web page and send the finished PNG to your private Shasha library.</p>
+    <p class="popup__intro">Capture a page and save it automatically to your approved Shasha account. If saving fails, Shasha keeps an unsaved preview to retry.</p>
 
     <div class="popup__actions">
       <button id="capture-visible" type="button" class="pop-btn pop-btn--primary">
@@ -33,7 +33,31 @@
       </button>
     </div>
 
-    <p id="status" class="popup__status" role="status" aria-live="polite">Ready. Choose a capture mode. Nothing is saved until you save it in Shasha.</p>
+    <section class="popup__shortcuts" aria-labelledby="shortcuts-title">
+      <h2 id="shortcuts-title">Capture shortcuts</h2>
+      <ul id="shortcut-list">
+        <li><span>Visible area</span><kbd data-command="capture-visible">Checking…</kbd></li>
+        <li><span>Select area</span><kbd data-command="capture-area">Checking…</kbd></li>
+        <li><span>Full page (long)</span><kbd data-command="capture-portrait">Checking…</kbd></li>
+        <li><span>Full page (wide)</span><kbd data-command="capture-landscape">Checking…</kbd></li>
+      </ul>
+      <button id="change-shortcuts" type="button" class="pop-link">Change shortcuts in Chrome/Edge</button>
+      <p class="popup__hint">Only the browser can assign extension shortcuts. Unassigned keys do not trigger a capture.</p>
+    </section>
+
+    <section class="popup__shortcuts" aria-labelledby="clipboard-title">
+      <h2 id="clipboard-title">Optional page text capture</h2>
+      <p id="clipboard-site" class="popup__hint">Checking this website…</p>
+      <div class="popup__settings-row">
+        <button id="clipboard-site-toggle" type="button" class="pop-link" disabled>Enable for this site</button>
+        <button id="clipboard-pause" type="button" class="pop-link" disabled>Pause</button>
+      </div>
+      <p id="clipboard-status" class="popup__hint" role="status" aria-live="polite">
+        Off by default. With your consent, saves selected plain text on Copy/Cut from this site when an approved Shasha tab is open. It cannot see other apps, restricted pages, programmatic clipboard changes or reliably detect secrets. Pause or disable anytime.
+      </p>
+    </section>
+
+    <p id="status" class="popup__status" role="status" aria-live="polite">Ready. Choose a capture mode. A signed-in approved account is required to auto-save.</p>
 
     <ul class="popup__tips">
       <li>Visible area: captures what you currently see in the tab.</li>
@@ -56,7 +80,6 @@
         <button id="save-url" type="button" class="pop-link">Save</button>
         <span id="url-hint" class="popup__hint"></span>
       </div>
-      <p class="popup__hint">Capture shortcuts: change them in your browser's extension shortcut page (chrome://extensions/shortcuts).</p>
     </details>
   </main>
   <script type="module" src="popup.js"></script>

@@ -133,12 +133,14 @@ export function ClipboardLibrary({ lang, userId, t }: { lang: Language; userId: 
     };
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
+    window.addEventListener('shasha-clipboard-saved', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       mounted.current = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
+      window.removeEventListener('shasha-clipboard-saved', refresh);
       document.removeEventListener('visibilitychange', refresh);
       itemsRef.current.clear();
     };

@@ -2,7 +2,7 @@
 // after an explicit action click, stitches in an offscreen document and hands
 // the finished PNG to a new Shasha tab. No Shasha credentials live here.
 import { planCapture } from './src/plan.js';
-import { DEFAULT_APP_URL, normalizeAppUrl } from './src/config.js';
+import { ALLOWED_ORIGINS, DEFAULT_APP_URL, normalizeAppUrl } from './src/config.js';
 
 let capturing = false;
 let status = { state: 'idle', message: '' };
@@ -14,6 +14,87 @@ const COMMAND_MODES = {
   'capture-portrait': 'portrait',
   'capture-landscape': 'landscape',
 };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const COPY_SCRIPT = 'shasha-opt-in-site-copy';
+
+function siteOrigin(url) {
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || ALLOWED_ORIGINS.includes(parsed.origin)) return null;
+    return parsed.origin;
+  } catch { return null; }
+}
+
+async function syncCopyScripts(sites) {
+  const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [COPY_SCRIPT] });
+  if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [COPY_SCRIPT] });
+  if (sites.length) {
+    await chrome.scripting.registerContentScripts([{
+      id: COPY_SCRIPT, matches: sites.map(site => `${site}/*`),
+      js: ['site-copy.js'], runAt: 'document_idle', allFrames: false,
+      persistAcrossSessions: true,
+    }]);
+  }
+}
+
+async function linkedAccount() {
+  const appUrl = await getAppUrl();
+  const tabs = await chrome.tabs.query({ url: `${new URL(appUrl).origin}/*` });
+  for (const tab of tabs) {
+    if (!tab.id) continue;
+    try {
+      const result = await chrome.tabs.sendMessage(tab.id, { target: 'bridge', type: 'shasha-clipboard-account-request' });
+      if (UUID.test(result?.ownerId ?? '')) return result.ownerId;
+    } catch { /* The Shasha page is not yet loaded or approved. */ }
+  }
+  return null;
+}
+
+async function configureCopySite(origin, enable) {
+  if (!siteOrigin(origin) || siteOrigin(origin) !== origin || typeof enable !== 'boolean') return { ok: false };
+  const stored = await chrome.storage.local.get(['clipboardSites', 'clipboardOwner']);
+  let sites = Array.isArray(stored.clipboardSites) ? stored.clipboardSites.filter(site => siteOrigin(site) === site) : [];
+  if (enable) {
+    if (!await chrome.permissions.contains({ origins: [`${origin}/*`] })) return { ok: false };
+    const ownerId = await linkedAccount();
+    if (!ownerId) return { ok: false, reason: 'Open Shasha and sign in with an approved account first.' };
+    if (stored.clipboardOwner && stored.clipboardOwner !== ownerId) {
+      for (const site of sites) await chrome.permissions.remove({ origins: [`${site}/*`] });
+      sites = [];
+    }
+    sites = [...new Set([...sites, origin])];
+    await chrome.storage.local.set({ clipboardSites: sites, clipboardOwner: ownerId, clipboardPaused: false });
+  } else {
+    sites = sites.filter(site => site !== origin);
+    await chrome.storage.local.set({ clipboardSites: sites, ...(!sites.length ? { clipboardOwner: null, clipboardPaused: true } : {}) });
+    await chrome.permissions.remove({ origins: [`${origin}/*`] });
+  }
+  await syncCopyScripts(sites);
+  return { ok: true };
+}
+
+async function forwardCopy(text, sender) {
+  const origin = siteOrigin(sender.tab?.url);
+  if (!origin || sender.frameId !== 0 || typeof text !== 'string' || !text || new TextEncoder().encode(text).length > 65_536) return { ok: false };
+  const stored = await chrome.storage.local.get(['clipboardSites', 'clipboardOwner', 'clipboardPaused']);
+  if (stored.clipboardPaused || !stored.clipboardSites?.includes(origin) || !UUID.test(stored.clipboardOwner ?? '')) return { ok: false };
+  if (!await chrome.permissions.contains({ origins: [`${origin}/*`] })) return { ok: false };
+  const appUrl = await getAppUrl();
+  const tabs = await chrome.tabs.query({ url: `${new URL(appUrl).origin}/*` });
+  const itemId = crypto.randomUUID();
+  for (const tab of tabs) {
+    if (!tab.id) continue;
+    try {
+      const result = await chrome.tabs.sendMessage(tab.id, {
+        target: 'bridge', type: 'shasha-clipboard-text', text, ownerId: stored.clipboardOwner, itemId,
+      });
+      if (result?.ok) return { ok: true };
+    } catch { /* No approved app tab, or the tab was closed. */ }
+  }
+  await chrome.storage.local.set({ clipboardPaused: true });
+  setStatus({ state: 'error', message: 'Clipboard monitoring paused: Shasha could not confirm a private save. Open Shasha, check your account and resume explicitly.' });
+  return { ok: false };
+}
 
 // Browser-owned extension shortcuts (chrome://extensions/shortcuts). A command
 // only runs after the user assigns or keeps its suggested key; captures still
@@ -45,7 +126,7 @@ function setStatus(next) {
   });
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.target !== 'background') return;
   if (message.type === 'shasha-get-status') {
     sendResponse({ status, capturing });
@@ -66,6 +147,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
   if (message.type === 'shasha-import-ready') {
+    if (!sender.tab || !normalizeAppUrl(sender.tab.url)) { sendResponse({}); return; }
     chrome.storage.session.get('pendingImport').then(({ pendingImport }) => {
       if (pendingImport && Date.now() - pendingImport.at < 5 * 60 * 1000) sendResponse({ import: pendingImport });
       else sendResponse({});
@@ -73,12 +155,37 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message.type === 'shasha-import-ack') {
-    // Only forget the pending capture once the page confirms it has the blob.
-    chrome.storage.session.remove('pendingImport').then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    if (!sender.tab || !normalizeAppUrl(sender.tab.url)) { sendResponse({ ok: false }); return; }
+    // Only clear the exact capture after an authenticated save, a local discard
+    // or sign-out. A late ACK cannot clear a newer capture. An upload error
+    // leaves the private local session copy available.
+    chrome.storage.session.get('pendingImport').then(async ({ pendingImport }) => {
+      if (!pendingImport || message.id !== pendingImport.id) return sendResponse({ ok: false });
+      await chrome.storage.session.remove('pendingImport');
+      sendResponse({ ok: true });
+    }).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (message.type === 'shasha-extension-shortcuts') {
     shortcutMap().then(shortcuts => sendResponse({ shortcuts })).catch(() => sendResponse({ shortcuts: {} }));
+    return true;
+  }
+  if (message.type === 'shasha-open-shortcuts') {
+    if (!sender.tab || !normalizeAppUrl(sender.tab.url)) { sendResponse({ ok: false }); return; }
+    chrome.tabs.create({ url: 'chrome://extensions/shortcuts', active: true })
+      .then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === 'shasha-copy-config') {
+    configureCopySite(message.origin, message.enabled).then(sendResponse).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === 'shasha-copy-pause') {
+    chrome.storage.local.set({ clipboardPaused: message.paused === true }).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === 'shasha-site-copy') {
+    forwardCopy(message.text, sender).then(sendResponse).catch(() => sendResponse({ ok: false }));
     return true;
   }
 });
@@ -287,6 +394,11 @@ async function startCapture(mode) {
   let hiddenFixed = false;
   try {
     if (!['portrait', 'landscape', 'visible', 'area'].includes(mode)) throw new Error('Unknown capture mode.');
+    const { pendingImport } = await chrome.storage.session.get('pendingImport');
+    if (pendingImport && Date.now() - pendingImport.at < 5 * 60 * 1000) {
+      throw new Error('A previous capture is still pending in Shasha. Save or discard it before taking another.');
+    }
+    if (pendingImport) await chrome.storage.session.remove('pendingImport');
     setStatus({ state: 'working', message: 'Preparing…' });
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab || !tab.id) throw new Error('No active tab found.');
@@ -351,6 +463,7 @@ async function startCapture(mode) {
     const appUrl = await getAppUrl();
     await chrome.storage.session.set({
       pendingImport: {
+        id: crypto.randomUUID(),
         dataUrl: stitched.dataUrl,
         filename: `shasha-${mode}-${Date.now()}.png`,
         width: stitched.width,
@@ -363,7 +476,7 @@ async function startCapture(mode) {
     const resized = stitched.scale < 0.995 ? ` · resized to ${Math.round(stitched.scale * 100)}% to fit limits` : '';
     setStatus({
       state: 'done',
-      message: `Captured ${stitched.width}×${stitched.height} (${Math.max(1, Math.round(stitched.bytes / 1024))} KB${resized}). Opened Shasha — sign in if needed, then review and save the preview there.`,
+      message: `Captured ${stitched.width}×${stitched.height} (${Math.max(1, Math.round(stitched.bytes / 1024))} KB${resized}). Opened Shasha — check there for confirmed save or an unsaved preview.`,
     });
   } catch (error) {
     if (tabId !== null && (original || hiddenFixed)) {

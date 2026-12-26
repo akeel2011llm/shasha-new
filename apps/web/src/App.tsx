@@ -6,7 +6,7 @@ import { configured, supabase } from './auth';
 import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
 import { Workspace, type WorkspaceTab } from './Workspace';
-import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
+import { encodedLength, readAnnotationSaveMode, TEXT_MAX_BYTES, writeAnnotationSaveMode, type AnnotationSaveMode, type ExtensionImport } from './library';
 import {
   CAPTURE_SHORTCUT_ACTIONS, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
   type CaptureShortcutRequest, type CaptureShortcuts, type ExtensionCaptureMode,
@@ -124,7 +124,7 @@ export function App() {
   const [shortcuts, setShortcuts] = useState<CaptureShortcuts>(() => readCaptureShortcuts());
   const [extensionShortcuts, setExtensionShortcuts] = useState<Partial<Record<ExtensionCaptureMode, string>> | null>(null);
   const [shortcutRequest, setShortcutRequest] = useState<CaptureShortcutRequest | null>(null);
-  const [pendingImport, setPendingImport] = useState<Blob | null>(null);
+  const [pendingImport, setPendingImport] = useState<ExtensionImport | null>(null);
   const [importError, setImportError] = useState<CopyKey | null>(null);
   const lastImportAt = useRef(0);
   const previousUser = useRef<string | undefined>(undefined);
@@ -134,7 +134,7 @@ export function App() {
     writeCaptureShortcuts(next);
   }, []);
   const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
-  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved';
+  const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved' && profile.id === session.user.id;
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -158,6 +158,44 @@ export function App() {
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
+
+  // Per-site clipboard capture is opt-in inside the extension, and the page
+  // never lets the extension supply an account or use a cached approval as
+  // authorization. Every save is checked by the existing backend RPC.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (data?.source !== 'shasha-extension' || typeof data.nonce !== 'string'
+        || !/^[0-9a-f-]{36}$/i.test(data.nonce)) return;
+      if (data.type === 'shasha-clipboard-account-request') {
+        window.postMessage({
+          source: 'shasha-app', type: 'shasha-clipboard-account-response', nonce: data.nonce,
+          ownerId: canUseWorkspace ? profile?.id : null,
+        }, window.location.origin);
+      }
+      if (data.type !== 'shasha-clipboard-text') return;
+      const reply = (ok: boolean) => window.postMessage({
+        source: 'shasha-app', type: 'shasha-clipboard-result', nonce: data.nonce, ok,
+      }, window.location.origin);
+      if (!canUseWorkspace || data.ownerId !== profile?.id || !supabase || !navigator.onLine
+        || typeof data.itemId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.itemId)
+        || typeof data.text !== 'string' || !data.text || encodedLength(data.text) > TEXT_MAX_BYTES) {
+        reply(false);
+        return;
+      }
+      void (async () => {
+        try {
+          const result = await supabase!.rpc('save_clipboard', { item_id: data.itemId as string, item_content: data.text as string });
+          const saved = !result.error && result.data === data.itemId;
+          if (saved) window.dispatchEvent(new Event('shasha-clipboard-saved'));
+          reply(saved);
+        } catch { reply(false); }
+      })();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [canUseWorkspace, profile?.id]);
 
   useEffect(() => {
     const change = () => setOnline(navigator.onLine);
@@ -183,8 +221,8 @@ export function App() {
   // turns it into a blob for the unsaved preview and acknowledges receipt so the
   // extension forgets the pending capture. Only same-origin messages are read.
   useEffect(() => {
-    const post = (type: 'shasha-ready' | 'shasha-import-ack') => {
-      window.postMessage({ source: 'shasha-app', type }, window.location.origin);
+    const post = (type: 'shasha-ready' | 'shasha-import-ack', id?: string) => {
+      window.postMessage({ source: 'shasha-app', type, ...(id ? { id } : {}) }, window.location.origin);
     };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
@@ -195,18 +233,21 @@ export function App() {
         return;
       }
       if (data.type !== 'shasha-capture-import') return;
+      if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id)) return;
       if (typeof data.dataUrl !== 'string' || !data.dataUrl.startsWith('data:image/png;base64,') || data.dataUrl.length > 8_500_000) return;
       const at = Number(data.at) || 0;
-      if (at && at === lastImportAt.current) { post('shasha-import-ack'); return; }
-      lastImportAt.current = at;
-      post('shasha-import-ack');
+      if (at && at === lastImportAt.current) return;
       void (async () => {
         try {
           const response = await fetch(data.dataUrl as string);
           const blob = await response.blob();
           if (blob.size <= 0) throw new Error('empty');
+          const sessionResult = await supabase?.auth.getSession();
+          const currentUser = sessionResult?.data.session?.user.id;
+          const approval = currentUser ? await supabase?.rpc('is_approved') : null;
+          lastImportAt.current = at;
           setImportError(null);
-          setPendingImport(blob);
+          setPendingImport({ blob, id: data.id as string, at, autoSaveFor: approval?.data === true ? currentUser! : null });
         } catch {
           setImportError('importInvalid');
         }
@@ -261,7 +302,13 @@ export function App() {
   const userId = session?.user.id;
   useEffect(() => {
     // Drop any unsaved capture when the signed-in identity changes or signs out.
-    if (previousUser.current && previousUser.current !== userId) setPendingImport(null);
+    if (previousUser.current && previousUser.current !== userId) {
+      if (pendingImport) window.postMessage({
+        source: 'shasha-app', type: 'shasha-import-ack', id: pendingImport.id,
+      }, window.location.origin);
+      setPendingImport(null);
+      lastImportAt.current = 0;
+    }
     previousUser.current = userId;
     if (!userId) {
       setProfile(null);
@@ -416,7 +463,11 @@ export function App() {
           shortcutRequest={shortcutRequest}
           onShortcutHandled={clearShortcutRequest}
           incomingImport={pendingImport}
-          onImportHandled={() => setPendingImport(null)}
+          onImportHandled={(id: string) => {
+            if (pendingImport?.id !== id) return;
+            window.postMessage({ source: 'shasha-app', type: 'shasha-import-ack', id }, window.location.origin);
+            setPendingImport(null);
+          }}
           importError={importError}
         />
       ) : (

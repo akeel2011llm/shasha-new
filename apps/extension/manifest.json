@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Shasha Scrolling Capture",
-  "version": "0.1.0",
-  "description": "Capture long or wide scrolling web pages and send them to your private Shasha library.",
+  "version": "0.1.1",
+  "description": "Capture web pages for private Shasha auto-save and optionally save selected text from permitted sites.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
@@ -17,6 +17,10 @@
     "http://127.0.0.1:5173/*",
     "http://127.0.0.1:4173/*",
     "http://localhost:5173/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
   ],
   "commands": {
     "capture-visible": {

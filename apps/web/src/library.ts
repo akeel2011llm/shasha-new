@@ -77,6 +77,7 @@ export function writeAnnotationSaveMode(
 }
 
 export type LayeredPayload = { base: Blob; layers: AnnotationLayerDocument };
+export type ExtensionImport = { blob: Blob; id: string; at: number; autoSaveFor: string | null };
 
 // Build the request for screenshot-upload. Layered saves send multipart data
 // (flattened PNG, private redacted base PNG and layer document JSON) and let the

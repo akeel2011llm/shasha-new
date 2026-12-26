@@ -266,6 +266,12 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
           <p className="field-hint">
             {t('extensionShortcutsNote')} <code dir="ltr">chrome://extensions/shortcuts</code>
           </p>
+          {extensionShortcuts !== null && (
+            <button type="button" className="button secondary small"
+              onClick={() => window.postMessage({ source: 'shasha-app', type: 'shasha-open-shortcuts' }, window.location.origin)}>
+              {t('openExtensionShortcuts')}
+            </button>
+          )}
 
           <div className="panel-divider" />
           <div className="panel-heading">

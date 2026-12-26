@@ -50,3 +50,10 @@ body { margin: 0; width: 340px; background: var(--paper); color: var(--ink); fon
 .pop-link { min-height: 30px; padding: 4px 12px; border: 1.3px solid var(--ink-2); border-radius: 8px; background: var(--field); font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 1.5px 0 var(--ink-2); }
 .popup__hint { color: var(--muted); font-size: 10.5px; flex: 1; min-width: 150px; overflow-wrap: anywhere; }
 .popup__hint[data-error="true"] { color: var(--warn-ink); }
+.popup__shortcuts { border-top: 1px dashed var(--line-strong); padding-block-start: 8px; }
+.popup__shortcuts h2 { font-size: 12px; margin: 0 0 6px; }
+.popup__shortcuts ul { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.popup__shortcuts li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.popup__shortcuts kbd { border: 1px solid var(--line-strong); background: var(--field); padding: 2px 5px; border-radius: 5px; white-space: nowrap; }
+.popup__shortcuts kbd[data-assigned="false"] { color: var(--warn-ink); }
+.popup__shortcuts .popup__hint { margin: 7px 0 0; }

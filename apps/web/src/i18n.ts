@@ -368,6 +368,7 @@ const en = {
   extensionShortcutsTitle: "Extension capture shortcuts",
   extensionShortcutsHint: "Chrome/Edge capture modes registered by the optional extension.",
   extensionShortcutsNote: "The browser owns extension shortcuts. Change them in",
+  openExtensionShortcuts: "Change extension shortcuts in Chrome/Edge",
   shortcutSuggested: "Suggested: {shortcut}",
   shortcutUnassigned: "Not assigned",
   shortcutExtVisible: "Visible area",
@@ -408,7 +409,7 @@ const en = {
   scrollingShareError: 'Screen sharing was blocked or cancelled.',
   scrollingUnsupported: 'Assisted scrolling capture needs a browser that can share a screen or tab.',
   scrollingLivePreview: 'Shared screen preview',
-  importReady: 'Scrolling capture received. Review it in the preview, annotate it or save it to your library.',
+  importReady: 'Capture received without an approved online session. Review the unsaved preview after signing in, then choose Save or Discard.',
   importInvalid: 'The capture from the extension could not be read. Try capturing again.',
   importTooLarge: 'The capture from the extension exceeds the 5 MB screenshot limit.',
 
@@ -795,6 +796,7 @@ const ar: Record<CopyKey, string> = {
   extensionShortcutsTitle: "اختصارات التقاط الإضافة",
   extensionShortcutsHint: "أوضاع الالتقاط التي تسجّلها الإضافة الاختيارية في Chrome/Edge.",
   extensionShortcutsNote: "المتصفح هو من يدير اختصارات الإضافة. غيّرها من",
+  openExtensionShortcuts: "تغيير اختصارات الإضافة في Chrome/Edge",
   shortcutSuggested: "مقترح: {shortcut}",
   shortcutUnassigned: "غير معيّن",
   shortcutExtVisible: "المنطقة الظاهرة",
@@ -834,7 +836,7 @@ const ar: Record<CopyKey, string> = {
   scrollingShareError: 'تم حظر مشاركة الشاشة أو إلغاؤها.',
   scrollingUnsupported: 'يحتاج التقاط التمرير المساعد إلى متصفح يدعم مشاركة الشاشة أو علامة التبويب.',
   scrollingLivePreview: 'معاينة الشاشة المشاركة',
-  importReady: 'تم استلام لقطة التمرير. راجعها في المعاينة أو أضف إليها ملاحظات أو احفظها في مكتبتك.',
+  importReady: 'تم استلام اللقطة دون جلسة معتمدة متصلة بالإنترنت. راجع المعاينة غير المحفوظة بعد تسجيل الدخول، ثم اختر حفظ أو تجاهل.',
   importInvalid: 'تعذرت قراءة اللقطة القادمة من الإضافة. حاول الالتقاط مرة أخرى.',
   importTooLarge: 'اللقطة القادمة من الإضافة تتجاوز حد 5 ميغابايت.',
 
