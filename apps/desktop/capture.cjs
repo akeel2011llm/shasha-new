@@ -1,11 +1,42 @@
 'use strict';
 
-const { BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
+const { execFile } = require('node:child_process');
 const { join } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
+const { promisify } = require('node:util');
 
 const maxBytes = 5 * 1024 * 1024;
 const page = join(__dirname, 'capture.html');
+const run = promisify(execFile);
+
+async function captureSource(findSource, type, signal, display) {
+  signal.throwIfAborted();
+  const thumbnailSize = display ? {
+    width: Math.min(4096, Math.ceil(display.size.width * display.scaleFactor)),
+    height: Math.min(4096, Math.ceil(display.size.height * display.scaleFactor)),
+  } : { width: 3840, height: 2160 };
+  const available = await desktopCapturer.getSources({ types: [type], thumbnailSize });
+  signal.throwIfAborted();
+  let image = available.find(findSource)?.thumbnail;
+  if (!image || image.isEmpty()) throw new Error('source-unavailable');
+  let png = image.toPNG();
+  while (png.length > maxBytes && image.getSize().width > 320) {
+    image = image.resize({ width: Math.floor(image.getSize().width * 0.75) });
+    png = image.toPNG();
+  }
+  if (!png.length || png.length > maxBytes) throw new Error('image-too-large');
+  return Uint8Array.from(png);
+}
+
+async function captureForeground(mainWindow, signal) {
+  if (mainWindow.isFocused()) return null;
+  const executable = app.isPackaged ? join(process.resourcesPath, 'foreground.exe') : join(__dirname, 'assets', 'foreground.exe');
+  const result = await run(executable, [], { windowsHide: true, timeout: 2500, maxBuffer: 1024, signal });
+  const handle = result.stdout.trim();
+  if (!/^[1-9]\d{0,19}$/.test(handle)) return null;
+  return captureSource(source => source.id.split(':')[1] === handle && source.name !== mainWindow.getTitle(), 'window', signal);
+}
 
 async function selectSource(mainWindow, appTitle, arabic, signal) {
   const pickerTitle = arabic ? 'شاشة — اختيار مصدر الالتقاط' : 'Shasha — Choose what to capture';
@@ -58,22 +89,9 @@ async function selectSource(mainWindow, appTitle, arabic, signal) {
       // Let Windows remove both Shasha windows from the composed desktop.
       await wait(200, undefined, { signal });
       const type = selected.id.startsWith('screen:') ? 'screen' : 'window';
-      const display = displays.get(selected.display_id);
-      const thumbnailSize = display ? {
-        width: Math.min(4096, Math.ceil(display.size.width * display.scaleFactor)),
-        height: Math.min(4096, Math.ceil(display.size.height * display.scaleFactor)),
-      } : { width: 3840, height: 2160 };
-      const available = await desktopCapturer.getSources({ types: [type], thumbnailSize });
-      if (signal.aborted || picker.isDestroyed()) return false;
-      let image = available.find(source => source.id === selected.id)?.thumbnail;
-      if (!image || image.isEmpty()) throw new Error('source-unavailable');
-      let png = image.toPNG();
-      while (png.length > maxBytes && image.getSize().width > 320) {
-        image = image.resize({ width: Math.floor(image.getSize().width * 0.75) });
-        png = image.toPNG();
-      }
-      if (!png.length || png.length > maxBytes) throw new Error('image-too-large');
-      result = Uint8Array.from(png);
+      const png = await captureSource(source => source.id === selected.id, type, signal, displays.get(selected.display_id));
+      if (picker.isDestroyed()) return false;
+      result = png;
       picker.close();
       return true;
     } catch {
@@ -100,4 +118,4 @@ async function selectSource(mainWindow, appTitle, arabic, signal) {
   }
 }
 
-module.exports = { selectSource };
+module.exports = { selectSource, captureForeground };

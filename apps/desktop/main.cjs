@@ -4,13 +4,13 @@ const { createServer } = require('node:http');
 const { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } = require('node:fs');
 const { resolve, extname, sep } = require('node:path');
 const { shortcut, nextClipboard, readableClipboard } = require('./policy.cjs');
-const { selectSource } = require('./capture.cjs');
+const { selectSource, captureForeground } = require('./capture.cjs');
 
 const root = resolve(__dirname, 'assets/web');
 const appTitle = `Shasha for Windows v${app.getVersion()}`;
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.woff2': 'font/woff2' };
-let server, origin, window, tray, captureKey = null, clipboardTimer = null, lastText = '', status = { capture: false, clipboard: false, error: null };
+let server, origin, window, tray, captureKeys = new Map(), clipboardTimer = null, lastText = '', status = { capture: false, clipboard: false, error: null };
 let quitting = false, captureRequest = null, workspaceOwner = null, arabic = false;
 let trayHintShown = false;
 
@@ -41,7 +41,7 @@ function hideToTray() {
 }
 
 function updateStatus(error = null) {
-  status = { capture: !!captureKey, clipboard: !!clipboardTimer, error };
+  status = { capture: captureKeys.size > 0, clipboard: !!clipboardTimer, error };
   if (window && !window.isDestroyed()) window.webContents.send('desktop:status-change', status);
   if (tray) {
     tray.setToolTip(`${appTitle} — ${status.clipboard ? text('Clipboard on', 'الحافظة مفعّلة') : text('Clipboard off', 'الحافظة متوقفة')}`);
@@ -50,7 +50,9 @@ function updateStatus(error = null) {
       { label: text('Capture display or window…', 'التقاط شاشة أو نافذة…'), enabled: !!workspaceOwner, click: () => void chooseCapture() },
       { type: 'separator' },
       { label: status.clipboard ? text('Pause clipboard monitoring', 'إيقاف مراقبة الحافظة مؤقتاً') : text('Clipboard monitoring off', 'مراقبة الحافظة متوقفة'), enabled: status.clipboard, click: stopClipboard },
-      { label: status.capture ? text('Disable capture shortcut', 'تعطيل اختصار الالتقاط') : text('Capture shortcut off', 'اختصار الالتقاط متوقف'), enabled: status.capture, click: stopCapture },
+      { label: status.capture ? text('Disable Windows capture shortcuts', 'تعطيل اختصارات التقاط ويندوز')
+        : text('Capture shortcuts off — enable in Account', 'اختصارات الالتقاط متوقفة — فعّلها من الحساب'),
+        enabled: status.capture, click: stopCapture },
       { type: 'separator' },
       { label: text('Quit Shasha', 'إغلاق شاشة'), click: () => { quitting = true; app.quit(); } },
     ]));
@@ -58,8 +60,8 @@ function updateStatus(error = null) {
 }
 
 function stopCapture() {
-  if (captureKey) globalShortcut.unregister(captureKey);
-  captureKey = null;
+  for (const key of captureKeys.keys()) globalShortcut.unregister(key);
+  captureKeys.clear();
   updateStatus();
 }
 
@@ -70,13 +72,14 @@ function stopClipboard() {
   updateStatus();
 }
 
-async function chooseCapture() {
+async function chooseCapture(action = 'picker') {
   if (!workspaceOwner || !window || window.isDestroyed()) return false;
   if (captureRequest) return true;
   const request = new AbortController();
   captureRequest = request;
   try {
-    const png = await selectSource(window, appTitle, arabic, request.signal);
+    let png = action === 'window' ? await captureForeground(window, request.signal) : null;
+    if (!png && !request.signal.aborted) png = await selectSource(window, appTitle, arabic, request.signal);
     if (!request.signal.aborted && png && !window.isDestroyed()) {
       window.webContents.send('desktop:capture-result', png);
       showWindow();
@@ -86,10 +89,13 @@ async function chooseCapture() {
   } catch {
     if (request.signal.aborted) return true;
     updateStatus('capture-failed');
-    await dialog.showMessageBox(window, {
+    const message = action === 'window'
+      ? text('Could not capture the active window. Restore it or use the display/window picker.', 'تعذّر التقاط النافذة النشطة. استعدها أو استخدم أداة اختيار الشاشة أو النافذة.')
+      : text('Could not open Windows capture. Try again from the tray or the Screenshots page.',
+        'تعذّر فتح أداة التقاط ويندوز. حاول مجدداً من منطقة الإشعارات أو صفحة لقطات الشاشة.');
+    await dialog.showMessageBox({
       type: 'error', title: appTitle,
-      message: text('Could not open Windows capture. Try again from the tray or the Screenshots page.',
-        'تعذّر فتح أداة التقاط ويندوز. حاول مجدداً من منطقة الإشعارات أو صفحة لقطات الشاشة.'),
+      message,
     });
     return false;
   } finally {
@@ -170,7 +176,7 @@ app.whenReady().then(async () => {
     width: 1200, height: 820, minWidth: 375, minHeight: 520,
     show: false, autoHideMenuBar: true, title: appTitle,
     webPreferences: { preload: resolve(__dirname, 'preload.cjs'), contextIsolation: true,
-      nodeIntegration: false, sandbox: true, webSecurity: true },
+      nodeIntegration: false, sandbox: true, webSecurity: true, additionalArguments: [`--shasha-version=${app.getVersion()}`] },
   });
   window.on('page-title-updated', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -199,18 +205,30 @@ app.whenReady().then(async () => {
     updateStatus();
   });
   ipcMain.handle('desktop:choose-capture', event => senderAllowed(event) ? chooseCapture() : false);
-  ipcMain.handle('desktop:capture', (event, enabled, binding) => {
+  ipcMain.handle('desktop:capture', (event, enabled, bindings) => {
     if (!senderAllowed(event) || typeof enabled !== 'boolean') return false;
     if (!enabled) { stopCapture(); return true; }
     if (!workspaceOwner) return false;
-    const key = shortcut(binding);
-    if (!key) return false;
-    if (captureKey === key) return true;
-    if (!globalShortcut.register(key, () => void chooseCapture())) {
-      updateStatus('shortcut-unavailable'); return false;
+    const windowKey = shortcut(bindings?.capture);
+    const pickerKey = shortcut(bindings?.assisted);
+    if (!windowKey || !pickerKey || windowKey === pickerKey) return false;
+    const next = new Map([[windowKey, 'window'], [pickerKey, 'picker']]);
+    const registered = [];
+    for (const key of next.keys()) {
+      if (captureKeys.has(key)) continue;
+      if (!globalShortcut.register(key, () => {
+        const action = captureKeys.get(key);
+        if (action) void chooseCapture(action);
+      })) {
+        for (const newKey of registered) globalShortcut.unregister(newKey);
+        stopCapture();
+        updateStatus('shortcut-unavailable');
+        return false;
+      }
+      registered.push(key);
     }
-    if (captureKey) globalShortcut.unregister(captureKey);
-    captureKey = key;
+    for (const key of captureKeys.keys()) if (!next.has(key)) globalShortcut.unregister(key);
+    captureKeys = next;
     updateStatus();
     return true;
   });

@@ -17,7 +17,7 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-Pilot-0.1.1-x64.exe` is intentionally
+The output `build/desktop/Shasha-Windows-Pilot-0.1.2-x64.exe` is intentionally
 ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
 deploy it** until sign-in, ordinary-user network sync, native capture, consent,
 tray behavior, installer/update rollback, security, and Windows tests pass and
@@ -32,9 +32,10 @@ Windows SmartScreen and should not be presented as verified or signed.
   or an open Windows app. Capture opens an **unsaved preview** you can crop or
   save privately. Restore minimized target windows before capturing. Protected
   surfaces may be black or unavailable.
-- The optional global capture shortcut is off at every launch. Enable or
-  customize it in Account settings (Alt plus a supported key; Windows global
-  shortcuts cannot include Meta). It opens the same picker from another app.
+- Windows shortcuts are off at every launch. Turn on **Enable Windows capture
+  shortcuts** in Account after sign-in. From another app, **Alt+Shift+S**
+  captures its active window directly and **Alt+Shift+A** opens the display
+  or window picker. Both are customizable in Account.
 - Clipboard monitoring is independently off at every launch and sign-out.
   After explicit opt-in, new plain-text changes up to 64 KiB are sent through
   `save_clipboard` with an ordinary approved session. It cannot distinguish
@@ -45,8 +46,8 @@ Windows SmartScreen and should not be presented as verified or signed.
 - Closing or minimizing the window leaves Shasha in the Windows notification
   area (check the hidden icons arrow if needed). Click the icon to reopen.
   **Quit Shasha** in the tray menu exits. The window title and tray show the
-  Windows version; the header's **Build** indicator shows the source revision
-  and branch.
+  Windows version. The header also displays **Windows v0.1.2**; expand it
+  for the source revision and branch.
   No auto-start, remote capture, clipboard writing, or invisible background
   installation is configured.
 - Supabase session storage uses Electron `safeStorage` and is encrypted under

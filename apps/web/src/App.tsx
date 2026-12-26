@@ -56,7 +56,7 @@ function Header({ t, onLang, session, logout, install, onInstall, showMenu, menu
           <Icon name="menu" size={18} />
         </button>
       )}
-      <Brand t={t} />
+      <Brand t={t} desktopVersion={desktop?.version} />
       <div className="top-actions">
         {install && (
           <button type="button" className="btn-ghost btn-sm install-action" onClick={onInstall} aria-label={t('install')}>
@@ -178,18 +178,18 @@ export function App() {
     if (!desktop) return;
     if (!canUseWorkspace) {
       void desktop.setClipboard(false);
-      void desktop.setCapture(false, shortcuts.capture);
+      void desktop.setCapture(false, shortcuts);
       setClipboardResult(null);
       return;
     }
-    if (desktopStatus?.capture) void desktop.setCapture(true, shortcuts.capture);
+    if (desktopStatus?.capture) void desktop.setCapture(true, shortcuts);
     // The desktop consent resets on every launch; never auto-enable monitoring.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canUseWorkspace, shortcuts.capture]);
+  }, [canUseWorkspace, shortcuts]);
 
   async function setDesktopCapture(enabled: boolean) {
     if (!desktop || !canUseWorkspace) return;
-    const ok = await desktop.setCapture(enabled, shortcuts.capture);
+    const ok = await desktop.setCapture(enabled, shortcuts);
     if (!ok) setDesktopStatus(current => current && { ...current, error: 'shortcut-unavailable' });
   }
   async function setDesktopClipboard(enabled: boolean) {
@@ -393,13 +393,12 @@ export function App() {
   // Per-device capture shortcuts. They only run while the approved workspace is
   // open, never while typing in a field and never behind an open dialog.
   useEffect(() => {
-    if (!canUseWorkspace) return;
+    if (!canUseWorkspace || desktop) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.defaultPrevented || isModifierCode(event.code)) return;
       if (isEditableElement(event.target)) return;
       if (document.querySelector('.dialog-backdrop')) return;
       for (const action of CAPTURE_SHORTCUT_ACTIONS) {
-        if (desktop && action === 'assisted') continue;
         if (!matchesShortcut(event, shortcuts[action])) continue;
         event.preventDefault();
         setMenuOpen(false);

@@ -1,12 +1,12 @@
 {
   "name": "@shasha/desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Shasha Windows pilot",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron .",
-    "pack:win": "npm run build -w @shasha/web && node copy-assets.cjs && electron-builder --win portable --x64"
+    "start": "node build-foreground.cjs && electron .",
+    "pack:win": "npm run build -w @shasha/web && node copy-assets.cjs && node build-foreground.cjs && electron-builder --win portable --x64"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -17,7 +17,8 @@
     "productName": "Shasha",
     "artifactName": "Shasha-Windows-Pilot-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop" },
-    "files": ["main.cjs", "preload.cjs", "policy.cjs", "capture.cjs", "capture-preload.cjs", "capture.html", "capture-picker.js", "assets/**/*"],
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "capture.cjs", "capture-preload.cjs", "capture.html", "capture-picker.js", "assets/**/*", "!assets/foreground.exe"],
+    "extraResources": [{ "from": "assets/foreground.exe", "to": "foreground.exe" }],
     "asar": true,
     "win": { "target": "portable", "signAndEditExecutable": false }
   }

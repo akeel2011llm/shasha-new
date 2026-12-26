@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // No general IPC transport or Node primitives reach the sandboxed renderer.
 contextBridge.exposeInMainWorld('shashaDesktop', Object.freeze({
+  version: process.argv.find(argument => /^--shasha-version=\d+\.\d+\.\d+$/.test(argument))?.split('=')[1],
   setWorkspace: (owner, language) => ipcRenderer.invoke('desktop:workspace', owner, language),
   chooseCapture: () => ipcRenderer.invoke('desktop:choose-capture'),
   setCapture: (enabled, binding) => ipcRenderer.invoke('desktop:capture', enabled, binding),

@@ -3,6 +3,7 @@ node_modules/
 dist/
 build/
 /apps/desktop/assets/web/
+/apps/desktop/assets/foreground.exe
 .next/
 coverage/
 

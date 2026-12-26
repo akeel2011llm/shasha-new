@@ -213,8 +213,8 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               return (
                 <div className={`shortcut-row${active ? ' is-listening' : ''}`} key={row.action}>
                   <div className="shortcut-copy">
-                    <strong>{t(row.label)}</strong>
-                    <small>{t(row.hint)}</small>
+                    <strong>{t(desktop ? (row.action === 'capture' ? 'desktopActiveWindow' : 'desktopChooseCapture') : row.label)}</strong>
+                    <small>{t(desktop ? (row.action === 'capture' ? 'desktopActiveWindowHint' : 'desktopPickerHint') : row.hint)}</small>
                   </div>
                   <div className="shortcut-controls">
                     <button
@@ -241,7 +241,7 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               );
             })}
           </div>
-          <p className="field-hint">{t('shortcutHint')}</p>
+          {!desktop && <p className="field-hint">{t('shortcutHint')}</p>}
           {desktop && (
             <section className="desktop-controls" aria-labelledby="desktop-controls-heading">
               <div className="panel-divider" />
@@ -250,7 +250,7 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               <label className="layer-save-choice">
                 <input type="checkbox" checked={desktopStatus?.capture ?? false}
                   onChange={event => void onDesktopCapture(event.target.checked)} />
-                <span>{t('desktopCaptureToggle', { shortcut: formatShortcut(shortcuts.capture) })}</span>
+                <span>{t('desktopCaptureToggle')}</span>
               </label>
               <label className="layer-save-choice">
                 <input type="checkbox" checked={desktopStatus?.clipboard ?? false}
@@ -259,7 +259,8 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               </label>
               <p className="field-hint">{t('desktopClipboardWarning')}</p>
               <p className="field-hint" role="status" aria-live="polite">
-                {desktopStatus?.error ? t('desktopActionError')
+                {desktopStatus?.error === 'shortcut-unavailable' ? t('desktopShortcutUnavailable')
+                  : desktopStatus?.error ? t('desktopActionError')
                   : clipboardResult === 'saved' ? t('desktopClipboardSaved')
                     : clipboardResult === 'error' ? t('desktopClipboardError')
                       : t('desktopOffByDefault')}

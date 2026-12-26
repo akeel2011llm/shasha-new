@@ -2,6 +2,11 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — Windows foreground shortcuts (local pilot)
+
+- Windows pilot `0.1.2` displays its version in the app header. After explicit enablement in Account, `Alt+Shift+S` captures the active Windows app directly and `Alt+Shift+A` opens the native display/window picker. Both remain off on launch and sign-out. No capture is saved until confirmed in Shasha.
+- An actual Windows global hotkey delivered from a focused WinForms test app returned pixels from that app. Live sign-in and uploads remain unverified. The unsigned pilot is local only.
+
 ## 26 December 2026 — Windows native capture update (local pilot)
 
 - Windows pilot `0.1.1` from `phase3/windows-native-capture` build `9da23774` adds an OS display/app-window picker, opened from Screenshots, the tray or an opt-in global hotkey. It returns an unsaved preview. Close and Minimize hide Shasha to the tray; its icon reopens the same window, and the tray menu has an explicit Quit action. The window title and tray show the pilot version, and the web header shows the Git revision and branch.

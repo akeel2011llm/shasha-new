@@ -1,13 +1,14 @@
-import type { ShortcutBinding } from './shortcuts';
+import type { CaptureShortcuts } from './shortcuts';
 import type { Language } from '@shasha/shared';
 import { encodedLength, TEXT_MAX_BYTES, SCREENSHOT_MAX_BYTES } from './library';
 import { supabase } from './auth';
 
 export type DesktopStatus = { capture: boolean; clipboard: boolean; error: string | null };
 export type DesktopBridge = {
+  version?: string;
   setWorkspace: (owner: string | null, language: Language) => Promise<void>;
   chooseCapture: () => Promise<boolean>;
-  setCapture: (enabled: boolean, binding: ShortcutBinding) => Promise<boolean>;
+  setCapture: (enabled: boolean, bindings: CaptureShortcuts) => Promise<boolean>;
   setClipboard: (enabled: boolean) => Promise<boolean>;
   getStatus: () => Promise<DesktopStatus | null>;
   onCapture: (callback: (bytes: Uint8Array) => void) => () => void;
