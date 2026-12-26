@@ -248,7 +248,7 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               <h2 id="desktop-controls-heading">{t('desktopControlsTitle')}</h2>
               <p className="field-hint">{t('desktopControlsHint')}</p>
               <label className="layer-save-choice">
-                <input type="checkbox" checked={desktopStatus?.capture ?? false}
+                <input type="checkbox" disabled={!desktopStatus} checked={desktopStatus?.capture ?? false}
                   onChange={event => void onDesktopCapture(event.target.checked)} />
                 <span>{t('desktopCaptureToggle')}</span>
               </label>
@@ -259,7 +259,8 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               </label>
               <p className="field-hint">{t('desktopClipboardWarning')}</p>
               <p className="field-hint" role="status" aria-live="polite">
-                {desktopStatus?.error === 'shortcut-unavailable' ? t('desktopShortcutUnavailable')
+                {desktopStatus?.shortcutError === 'shortcut-unavailable' ? t('desktopShortcutUnavailable')
+                  : desktopStatus?.shortcutError === 'shortcut-settings-unavailable' ? t('desktopShortcutSettingsUnavailable')
                   : desktopStatus?.error ? t('desktopActionError')
                   : clipboardResult === 'saved' ? t('desktopClipboardSaved')
                     : clipboardResult === 'error' ? t('desktopClipboardError')

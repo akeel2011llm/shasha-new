@@ -9,7 +9,7 @@ import { Workspace, type WorkspaceTab } from './Workspace';
 import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode } from './library';
 import { desktop, desktopCaptureBlob, saveDesktopClipboard, type DesktopStatus } from './desktop';
 import {
-  CAPTURE_SHORTCUT_ACTIONS, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
+  CAPTURE_SHORTCUT_ACTIONS, formatShortcut, isModifierCode, matchesShortcut, readCaptureShortcuts, readExtensionShortcuts, writeCaptureShortcuts,
   type CaptureShortcutRequest, type CaptureShortcuts, type ExtensionCaptureMode,
 } from './shortcuts';
 
@@ -74,6 +74,9 @@ function Header({ t, onLang, session, logout, install, onInstall, showMenu, menu
             <Icon name="logout" size={15} /><span className="signout-label">{t('signOut')}</span>
           </button>
         )}
+        {desktop && (
+          <button type="button" className="btn-ghost btn-sm" onClick={() => void desktop?.requestClose()}>{t('desktopExit')}</button>
+        )}
       </div>
     </header>
   );
@@ -128,6 +131,8 @@ export function App() {
   const [pendingImport, setPendingImport] = useState<Blob | null>(null);
   const [importError, setImportError] = useState<CopyKey | null>(null);
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
+  const [localDesktopCapture, setLocalDesktopCapture] = useState<Blob | null>(null);
+  const [localDesktopUrl, setLocalDesktopUrl] = useState<string | null>(null);
   const [clipboardResult, setClipboardResult] = useState<'saved' | 'error' | null>(null);
   const desktopAllowed = useRef(false);
   const clipboardSaving = useRef(false);
@@ -135,9 +140,13 @@ export function App() {
   const previousUser = useRef<string | undefined>(undefined);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   const changeShortcuts = useCallback((next: CaptureShortcuts) => {
+    if (desktop) {
+      void desktop.setCapture(desktopStatus?.capture === true, next);
+      return;
+    }
     setShortcuts(next);
     writeCaptureShortcuts(next);
-  }, []);
+  }, [desktopStatus?.capture]);
   const clearShortcutRequest = useCallback(() => setShortcutRequest(null), []);
   const canUseWorkspace = !!session && approved && !!profile && profile.status === 'approved' && profile.id === session.user.id;
   const desktopOwner = canUseWorkspace ? profile.id : null;
@@ -147,12 +156,12 @@ export function App() {
     const client = desktop;
     if (!client) return;
     let active = true;
-    void client.getStatus().then(value => { if (active) setDesktopStatus(value); });
     const offStatus = client.onStatus(value => { if (active) setDesktopStatus(value); });
     const offCapture = client.onCapture(bytes => {
-      if (!desktopAllowed.current) return;
       const blob = desktopCaptureBlob(bytes);
-      if (blob) {
+      if (blob && !desktopAllowed.current) {
+        setLocalDesktopCapture(blob);
+      } else if (blob) {
         setMenuOpen(false);
         setTab('screenshots');
         setPendingImport(blob);
@@ -167,30 +176,31 @@ export function App() {
         if (!saved) void client.setClipboard(false);
       }).finally(() => { clipboardSaving.current = false; });
     });
+    void client.getStatus().then(value => { if (active) setDesktopStatus(value); });
     return () => { active = false; offStatus(); offCapture(); offClipboard(); };
   }, []);
+
+  useEffect(() => {
+    if (!localDesktopCapture) { setLocalDesktopUrl(null); return; }
+    const url = URL.createObjectURL(localDesktopCapture);
+    setLocalDesktopUrl(url);
+    return () => window.URL.revokeObjectURL(url);
+  }, [localDesktopCapture]);
 
   useEffect(() => {
     void desktop?.setWorkspace(desktopOwner, lang);
   }, [desktopOwner, lang]);
 
   useEffect(() => {
-    if (!desktop) return;
-    if (!canUseWorkspace) {
+    if (desktop && !canUseWorkspace) {
       void desktop.setClipboard(false);
-      void desktop.setCapture(false, shortcuts);
       setClipboardResult(null);
-      return;
     }
-    if (desktopStatus?.capture) void desktop.setCapture(true, shortcuts);
-    // The desktop consent resets on every launch; never auto-enable monitoring.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canUseWorkspace, shortcuts]);
+    if (canUseWorkspace) setLocalDesktopCapture(null);
+  }, [canUseWorkspace]);
 
   async function setDesktopCapture(enabled: boolean) {
-    if (!desktop || !canUseWorkspace) return;
-    const ok = await desktop.setCapture(enabled, shortcuts);
-    if (!ok) setDesktopStatus(current => current && { ...current, error: 'shortcut-unavailable' });
+    if (desktop && desktopStatus) await desktop.setCapture(enabled, desktopStatus.bindings);
   }
   async function setDesktopClipboard(enabled: boolean) {
     if (!desktop || !canUseWorkspace) return;
@@ -324,7 +334,10 @@ export function App() {
   const userId = session?.user.id;
   useEffect(() => {
     // Drop any unsaved capture when the signed-in identity changes or signs out.
-    if (previousUser.current && previousUser.current !== userId) setPendingImport(null);
+    if (previousUser.current !== userId) {
+      if (previousUser.current) setPendingImport(null);
+      setLocalDesktopCapture(null);
+    }
     previousUser.current = userId;
     if (!userId) {
       setProfile(null);
@@ -473,7 +486,7 @@ export function App() {
           onMenuClose={() => setMenuOpen(false)}
           saveMode={saveMode}
           onSaveModeChange={changeSaveMode}
-          shortcuts={shortcuts}
+          shortcuts={desktopStatus?.bindings ?? shortcuts}
           onShortcutsChange={changeShortcuts}
           extensionShortcuts={extensionShortcuts}
           desktopStatus={desktopStatus}
@@ -488,6 +501,38 @@ export function App() {
         />
       ) : (
         <div id="main-content" className="app-main" tabIndex={-1}>
+          {desktop && (
+            <section className="desktop-local-panel panel">
+              <h2>{t('desktopActiveKeys')}</h2>
+              <p>
+                <kbd dir="ltr">{formatShortcut((desktopStatus?.bindings ?? shortcuts).capture)}</kbd> {t('desktopActiveWindow')} ·{' '}
+                <kbd dir="ltr">{formatShortcut((desktopStatus?.bindings ?? shortcuts).assisted)}</kbd> {t('desktopChooseCapture')}
+              </p>
+              <label className="layer-save-choice">
+                <input type="checkbox" disabled={!desktopStatus} checked={desktopStatus?.capture === true}
+                  onChange={event => void setDesktopCapture(event.target.checked)} />
+                <span>{t('desktopCaptureToggle')}</span>
+              </label>
+              <p role="status">
+                {desktopStatus?.shortcutError === 'shortcut-unavailable' ? t('desktopShortcutUnavailable')
+                  : desktopStatus?.shortcutError === 'shortcut-settings-unavailable' ? t('desktopShortcutSettingsUnavailable')
+                  : desktopStatus?.capture ? t('desktopShortcutsOn') : t('desktopShortcutsOff')}
+              </p>
+              {desktopStatus?.shortcutError === 'shortcut-unavailable' && !desktopStatus.capture && (
+                <button className="button secondary" type="button" onClick={() => void desktop?.setCapture(true, {
+                  capture: { ...desktopStatus.bindings.capture, ctrl: !desktopStatus.bindings.capture.ctrl },
+                  assisted: { ...desktopStatus.bindings.assisted, ctrl: !desktopStatus.bindings.assisted.ctrl },
+                })}>{t('desktopAlternateShortcuts')}</button>
+              )}
+              {localDesktopUrl && (
+                <div className="desktop-local-preview">
+                  <img src={localDesktopUrl} alt={t('desktopLocalPreview')} />
+                  <p>{t('desktopLocalPreviewHint')}</p>
+                  <button className="button secondary" type="button" onClick={() => setLocalDesktopCapture(null)}>{t('discard')}</button>
+                </div>
+              )}
+            </section>
+          )}
           {boot ? (
             <main className="center-shell"><LoadingBlock label={t('checking')} /></main>
           ) : !session ? (

@@ -3,11 +3,18 @@ import type { Language } from '@shasha/shared';
 import { encodedLength, TEXT_MAX_BYTES, SCREENSHOT_MAX_BYTES } from './library';
 import { supabase } from './auth';
 
-export type DesktopStatus = { capture: boolean; clipboard: boolean; error: string | null };
+export type DesktopStatus = {
+  capture: boolean;
+  bindings: CaptureShortcuts;
+  shortcutError: 'shortcut-unavailable' | 'shortcut-settings-unavailable' | null;
+  clipboard: boolean;
+  error: string | null;
+};
 export type DesktopBridge = {
   version?: string;
   setWorkspace: (owner: string | null, language: Language) => Promise<void>;
   chooseCapture: () => Promise<boolean>;
+  requestClose: () => Promise<void>;
   setCapture: (enabled: boolean, bindings: CaptureShortcuts) => Promise<boolean>;
   setClipboard: (enabled: boolean) => Promise<boolean>;
   getStatus: () => Promise<DesktopStatus | null>;
