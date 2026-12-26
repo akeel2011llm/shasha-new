@@ -2,6 +2,10 @@
 
 Updated 26 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 26 December 2026 — build indicators (local review)
+
+- The web header shows the build revision before and after sign-in. Open the indicator to see the branch and the PR number if the hosting provider supplies one. The extension popup displays its installed manifest version. Rebuilt the local extension ZIP as `0.1.2` on `phase4/extension-autosave-clipboard`; no public deployment.
+
 ## 26 December 2026 — extension shortcuts, auto-save and opt-in page Copy/Cut (review branch)
 
 - Extension popup now reports **actual** assigned browser command keys and opens Chrome/Edge's extension-shortcut settings; extensions cannot assign their own keys. Unassigned keys are named honestly. Four capture modes keep their explicit local triggers.
