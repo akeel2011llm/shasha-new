@@ -50,6 +50,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   const [annotating, setAnnotating] = useState<AnnotatingState | null>(null);
   const [replacePending, setReplacePending] = useState<{ item: ScreenshotPreview; blob: Blob; layered?: LayeredPayload } | null>(null);
   const [assistedOpen, setAssistedOpen] = useState(false);
+  const [captureOptionsOpen, setCaptureOptionsOpen] = useState(false);
 
   const itemsRef = useRef<Map<string, ScreenshotPreview>>(new Map());
   const refreshIds = useRef<Set<string>>(new Set());
@@ -560,10 +561,17 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         {screenshotsReady && (
           <div className="head-actions">
             {canCapture && (
+              <button type="button" className="button secondary capture-options-toggle"
+                aria-expanded={captureOptionsOpen} onClick={() => setCaptureOptionsOpen(value => !value)}>
+                <Icon name="image" size={18} />{t('captureOptions')}
+              </button>
+            )}
+            <div className={`capture-action-group${captureOptionsOpen ? ' is-open' : ''}`}>
+            {canCapture && (
               <button
                 type="button"
                 className="button primary"
-                onClick={() => void capture()}
+                onClick={() => { setCaptureOptionsOpen(false); void capture(); }}
                 disabled={busy !== null}
                 title={`${t(desktop ? 'desktopChooseCapture' : 'capture')} (${formatShortcut(shortcuts.capture)})`}
               >
@@ -575,7 +583,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
               <button
                 type="button"
                 className="button secondary"
-                onClick={() => setAssistedOpen(true)}
+                onClick={() => { setCaptureOptionsOpen(false); setAssistedOpen(true); }}
                 disabled={busy !== null}
                 title={`${t('assistedCapture')} (${formatShortcut(shortcuts.assisted)})`}
               >
@@ -584,6 +592,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                 <kbd className="shortcut-badge" dir="ltr">{formatShortcut(shortcuts.assisted)}</kbd>
               </button>
             )}
+            </div>
             <button
               type="button"
               className={!canCapture ? 'button primary' : 'button secondary'}
@@ -616,8 +625,11 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         </div>
       ) : (
         <>
-          <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
-          <p className="upload-hint extension-hint">{t('extensionHint')}</p>
+           <details className="library-help">
+             <summary>{t('libraryHelp')}</summary>
+             <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
+             <p className="upload-hint extension-hint">{t('extensionHint')}</p>
+           </details>
 
           {preview && (
             <section ref={previewRef} className="preview-panel panel" aria-labelledby="preview-title" tabIndex={-1}>
@@ -679,9 +691,19 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                           : itemShares > 0 && <span className="tag shared-tag">{t('shared')} · {itemShares}</span>}
                       </div>
                       <div className="item-actions">
-                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`}>
-                          <Icon name="download" size={16} />{t('download')}
+                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`} aria-label={t('download')} title={t('download')}>
+                          <Icon name="download" size={16} /><span className="download-label">{t('download')}</span>
                         </a>
+                        {item.owner_id === userId && (
+                          <>
+                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item)}>
+                              <Icon name="edit" size={16} />{t('annotate')}
+                            </button>
+                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item, 'crop')}>
+                              {t('toolCrop')}
+                            </button>
+                          </>
+                        )}
                         <button type="button" className="button secondary small" aria-label={t('openShotDetails')} onClick={() => setSelectedId(item.id)}>
                           {t('details')}
                         </button>

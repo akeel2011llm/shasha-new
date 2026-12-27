@@ -55,7 +55,7 @@ type DialogProps = {
   onClose: () => void;
   labelledBy: string;
   children: ReactNode;
-  variant?: 'center' | 'drawer';
+  variant?: 'center' | 'drawer' | 'fullscreen';
   className?: string;
 };
 

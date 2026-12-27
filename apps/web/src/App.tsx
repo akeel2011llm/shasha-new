@@ -5,7 +5,7 @@ import { copy, type CopyKey, type Translator } from './i18n';
 import { configured, supabase } from './auth';
 import { Brand, Icon, LoadingBlock, Notice } from './ui';
 import { SignIn } from './SignIn';
-import { Workspace, type WorkspaceTab } from './Workspace';
+import { Workspace, workspaceNav, type WorkspaceTab } from './Workspace';
 import { readAnnotationSaveMode, writeAnnotationSaveMode, type AnnotationSaveMode, type CaptureImport } from './library';
 import { desktop, desktopCaptureBlob, saveDesktopClipboard, type DesktopStatus } from './desktop';
 import {
@@ -30,7 +30,7 @@ function isEditableElement(target: EventTarget | null): boolean {
   return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT' || element.isContentEditable;
 }
 
-function Header({ t, onLang, session, logout, install, onInstall, showMenu, menuOpen, onMenu, theme, onTheme }: {
+function Header({ t, onLang, session, logout, install, onInstall, showMenu, menuOpen, onMenu, theme, onTheme, workspaceTab, onWorkspaceTab }: {
   t: Translator;
   onLang: () => void;
   session: Session | null;
@@ -42,6 +42,8 @@ function Header({ t, onLang, session, logout, install, onInstall, showMenu, menu
   onMenu: () => void;
   theme: Theme;
   onTheme: () => void;
+  workspaceTab: WorkspaceTab;
+  onWorkspaceTab: (tab: WorkspaceTab) => void;
 }) {
   return (
     <header className="topbar">
@@ -57,23 +59,41 @@ function Header({ t, onLang, session, logout, install, onInstall, showMenu, menu
         </button>
       )}
       <Brand t={t} desktopVersion={desktop?.version} />
+      {showMenu && (
+        <nav className="workspace-top-nav" aria-label={t('quickNavigation')}>
+          {workspaceNav.filter(item => item.tab !== 'admin').map(item => (
+            <button type="button" key={item.tab}
+              className={item.tab === 'account' ? 'workspace-account' : undefined}
+              aria-current={workspaceTab === item.tab ? 'page' : undefined}
+              title={t(item.label)}
+              onClick={() => onWorkspaceTab(item.tab)}>
+              <Icon name={item.icon} size={18} /><span>{t(item.label)}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       <div className="top-actions">
-        {install && (
-          <button type="button" className="btn-ghost btn-sm install-action" onClick={onInstall} aria-label={t('install')}>
-            <Icon name="download" size={15} /><span className="install-label">{t('install')}</span>
-          </button>
-        )}
         <button type="button" className="btn-ghost btn-sm top-lang" onClick={onLang} lang={t('lang') === 'English' ? 'en' : 'ar'} aria-label={t('langLabel')} title={t('langLabel')}>
           <span aria-hidden="true">◎</span><span>{t('lang')}</span>
         </button>
-        <button type="button" className="icon-btn" onClick={onTheme} aria-label={t('toggleTheme')} title={t('toggleTheme')}>
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
-        </button>
+        <details className="header-more">
+          <summary className="icon-btn" aria-label={t('moreOptions')} title={t('moreOptions')}><span aria-hidden="true">⋯</span></summary>
+          <div className="header-more-panel">
+            {install && (
+              <button type="button" className="btn-ghost btn-sm install-action" onClick={onInstall} title={t('install')}>
+                <Icon name="download" size={15} /><span>{t('install')}</span>
+              </button>
+            )}
+            <button type="button" className="btn-ghost btn-sm" onClick={onTheme}>
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} /><span>{t('toggleTheme')}</span>
+            </button>
         {session && (
           <button type="button" className="btn-ghost btn-sm signout-action" onClick={logout} aria-label={t('signOut')} title={t('signOut')}>
-            <Icon name="logout" size={15} /><span className="signout-label">{t('signOut')}</span>
+            <Icon name="logout" size={15} /><span>{t('signOut')}</span>
           </button>
         )}
+          </div>
+        </details>
         {desktop && (
           <button type="button" className="btn-ghost btn-sm" onClick={() => void desktop?.requestClose()} title={t('desktopExitHint')}>{t('desktopExit')}</button>
         )}
@@ -481,7 +501,7 @@ export function App() {
   const safeTab: WorkspaceTab = tab === 'admin' && profile?.role !== 'admin' ? 'clipboard' : tab;
 
   return (
-    <div className="app">
+    <div className={`app${canUseWorkspace ? ' has-workspace' : ''}`}>
       <a className="skip-link" href="#main-content">{t('skipToContent')}</a>
       <Header
         t={t}
@@ -491,6 +511,8 @@ export function App() {
         install={install}
         onInstall={installApp}
         showMenu={canUseWorkspace}
+        workspaceTab={safeTab}
+        onWorkspaceTab={next => { setTab(next); setMenuOpen(false); }}
         menuOpen={menuOpen}
         onMenu={() => setMenuOpen(open => !open)}
         theme={theme}
