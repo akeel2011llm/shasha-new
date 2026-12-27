@@ -2,6 +2,15 @@
 
 Updated 27 December 2026. Earlier dated sections below are historical snapshots; use the current section for rollout status.
 
+## 27 December 2026 — Windows 0.1.6 editor update published
+
+- Owner approved publishing both clients. The unchanged tested candidate from source **`7c71e94`** is now the Windows download at Account on **https://shasha1.vercel.app/**. EXE: **110,876,009 bytes**, SHA-256 **`59CC2B2114452452547D4191A7A78557A67588CAB6941E34B9379F695BF7C762`**; URL `https://9bftm18aq6adx6vj.public.blob.vercel-storage.com/downloads/Shasha-Windows-0.1.6-x64.exe`. Full public download verified 200/attachment and matching bytes/hash.
+- Canonical source **`21948fb`**, deployment **`dpl_HifKP7cFTmuYriX8AUD5kJRrNgvr`**, READY/promoted. Production/Preview download env values and EN/AR metadata updated. Live UI checks confirmed fixed navigation, full-window Fit, touch pan/pinch with no stray annotations, full-resolution export, direct Crop, RTL and constrained-viewport Apply/Cancel visibility. Chrome/CDP emulation is not a physical mobile/Safari test.
+- **62/62** web tests/typecheck/build passed again for release. Windows source **74/74**, packaging and exact-candidate ordinary-session smoke passed before publication as recorded below. No binary rebuild after that smoke; downloaded bytes match the tested candidate. Existing installed 0.1.5 was left untouched; updating requires explicitly quitting it and running 0.1.6.
+- No backend migration/function/policy changes or new dependencies. The current secure download boundary remains enforced. Extension ZIP stays byte-identical 0.1.4. Fixture accounts/content were cleaned up; no customer captures were read or modified.
+- UI-only rollback: keep old 0.1.5 Blob artifact, restore its download env URL, and promote canonical **`dpl_GVZT68yQPdTfEdUzfAMrUDk7ZX2b`** (`bde68b4`). Never remove the restrictive Storage policy or undo authorization migrations for this rollback.
+- Next: owner validates the new editor/gestures on their Windows device and physical phone. The EXE remains unsigned and may trigger SmartScreen.
+
 ## 27 December 2026 — Windows/web editor usability candidate (not published)
 
 - Web shared UI commits `da9fb88` / `5e2bb0c`; Windows adaptation `f113e81` / candidate `7c71e94`. Full-window annotation/crop with true Fit, opacity-correct filled shapes, fixed Text/Screenshots/Account navigation, direct card Annotate/Crop, compact mobile options and large touch targets. The current public release remains **0.1.5**; no public artifact/link, Vercel deployment, Supabase schema/function or extension change was made for this UI task.

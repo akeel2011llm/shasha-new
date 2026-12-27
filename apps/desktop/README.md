@@ -12,7 +12,7 @@ alongside the cloud-enabled pilot. The build clears the previous archive and
 excludes `assets/web` from `app.asar`, so the cloud-enabled UI and its
 configuration cannot leak into the capture-only package.
 
-## Cloud-enabled pilot 0.1.5 (published)
+## Cloud-enabled pilot 0.1.6 (published)
 
 This is an **unsigned Windows x64 portable pilot**, not a generally available
 installer. It bundles the existing React web UI behind a loopback-only local
@@ -22,18 +22,19 @@ email OTP with Turnstile. Google OAuth is deliberately disabled until an
 external-browser PKCE/state callback is implemented and verified.
 
 The current download is linked from Account at https://shasha1.vercel.app/.
-Artifact: `Shasha-Windows-0.1.5-x64.exe`, 110,878,510 bytes, SHA-256
-`73EC8A5ECA50F1918BF466BC0A02C26CE95180012AA8CA8573DCF3A40FA1ED14`.
+Artifact: `Shasha-Windows-0.1.6-x64.exe`, 110,876,009 bytes, SHA-256
+`59CC2B2114452452547D4191A7A78557A67588CAB6941E34B9379F695BF7C762`.
 Quit the older Capture program before enabling the same Windows shortcuts.
 This remains an unsigned pilot; read the known-limit notes below.
 
 ## Build locally
 
-The current source builds the **unpublished 0.1.6 usability candidate**:
+The current source builds the **published 0.1.6 usability pilot**:
 full-window annotation/crop with real Fit, corrected fill opacity, persistent
 Text/Screenshots navigation, and touch pan/pinch shared with the web client.
-It passed an isolated ordinary-session EXE smoke. Publication still requires
-owner approval; the website continues to offer 0.1.5.
+It passed an isolated ordinary-session EXE smoke. The owner approved publication;
+the website now offers 0.1.6. Existing installations are not auto-updated:
+quit the previous tray process completely before running the new EXE.
 
 From the repository root, with the same ignored `apps/web/.env.local` publishable
 configuration used for web development:
