@@ -43,6 +43,15 @@ intact. See `supabase/SCREENSHOT_DOWNLOAD_ROLLOUT.md` for ordered rollout/recove
 
 ## 3. Platform limits
 
+27 December 2026 approved usability update: keep the existing paper/navy
+design, but use a full-window fit-to-image annotation/crop workspace; honour
+filled-shape opacity literally; keep Text/Screenshots/Account available in
+the fixed header; provide direct Annotate/Crop actions; and support two-finger
+pan/pinch plus explicit Move/Fit/zoom controls. Preserve full-resolution
+exports, independent save/layer permissions, RTL and desktop keyboard access.
+Implement/test web and Windows together; obtain approval before replacing
+the currently published web/Windows release.
+
 | Feature | Windows desktop | Web/PWA | Chrome extension |
 |---|---|---|---|
 | Screen/window/area | Native capture, hotkeys, crop/overlay | User-selected display/window/tab where supported; crop afterward | Tab capture; optional OS capture where supported |

@@ -29,6 +29,12 @@ This remains an unsigned pilot; read the known-limit notes below.
 
 ## Build locally
 
+The current source builds the **unpublished 0.1.6 usability candidate**:
+full-window annotation/crop with real Fit, corrected fill opacity, persistent
+Text/Screenshots navigation, and touch pan/pinch shared with the web client.
+It passed an isolated ordinary-session EXE smoke. Publication still requires
+owner approval; the website continues to offer 0.1.5.
+
 From the repository root, with the same ignored `apps/web/.env.local` publishable
 configuration used for web development:
 
@@ -37,7 +43,7 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-0.1.5-x64.exe` is intentionally
+The output `build/desktop/Shasha-Windows-0.1.6-x64.exe` is intentionally
 ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
 deploy it** until sign-in, ordinary-user network sync, native capture, consent,
 tray behavior, installer/update rollback, security, and Windows tests pass and
