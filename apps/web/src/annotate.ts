@@ -364,7 +364,7 @@ export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: n
   ctx.fillRect(crop.x + crop.w, crop.y, width - crop.x - crop.w, crop.h);
   ctx.fillRect(0, crop.y + crop.h, width, height - crop.y - crop.h);
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(2 / scale, Math.min(width, height) * .003);
+  ctx.lineWidth = 2 / scale;
   ctx.setLineDash([10 / scale, 5 / scale]);
   ctx.strokeRect(crop.x + 1, crop.y + 1, crop.w - 2, crop.h - 2);
   if (handles) {

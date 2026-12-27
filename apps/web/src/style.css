@@ -979,14 +979,14 @@ textarea { resize: vertical; line-height: 1.65; }
 .annotator-dialog .tool-button > span:last-child { display: inline; }
 .annotator-options { min-width: 0; font-size: 12px; }
 .annotator-options > summary { width: fit-content; color: var(--ink-2); }
-.annotator-options-body { display: grid; gap: 8px; padding-block: 6px 10px; max-height: 28dvh; overflow: auto; }
+.annotator-options-body { display: grid; gap: 8px; padding-block: 6px 10px; max-height: min(28dvh, calc(var(--editor-height, 100dvh) * .3)); overflow: auto; }
 .annotator-dialog .annotator-row { align-items: center; }
 .annotator-dialog .annotator-zoom { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; padding: 4px 12px; gap: 4px; border-block-end: 1px solid var(--line); scrollbar-width: thin; }
 .annotator-dialog .annotator-zoom .button { flex: 0 0 auto; min-height: 36px; padding-inline: 9px; }
 .annotator-zoom-divider { height: 20px; border-inline-start: 1px solid var(--line); margin-inline: 2px; }
 .annotator-zoom [aria-pressed="true"] { background: var(--accent); border-color: var(--ink); }
 .annotator-dialog .annotator-stage {
-  position: relative; display: block; flex: 1 1 0; min-width: 0; min-height: 100px;
+  position: relative; display: block; flex: 1 1 0; min-width: 0; min-height: 0;
   max-height: none; padding: 0; overflow: hidden; border: 0; border-radius: 0;
   direction: ltr; touch-action: none; overscroll-behavior: none; isolation: isolate;
 }
@@ -1002,6 +1002,7 @@ textarea { resize: vertical; line-height: 1.65; }
 .annotator-dialog .annotator-actions .button { min-height: 40px; white-space: nowrap; }
 .annotator-dialog > .notice, .annotator > .notice, .annotator > .field-hint { flex: 0 0 auto; margin: 4px 12px; }
 .annotator .ocr-result { flex: 0 0 auto; max-height: 24dvh; overflow: auto; margin: 4px 12px; }
+:root[data-editor-compact] .annotator-dialog .annotator-head { display: none; }
 
 /* Primary workspace actions stay outside the scrolling library on every host. */
 .workspace-top-nav { display: flex; align-items: center; gap: 6px; margin-inline-start: 12px; }

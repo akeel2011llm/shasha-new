@@ -101,8 +101,10 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
     if (!open) return;
     const viewport = window.visualViewport;
     const update = () => {
-      document.documentElement.style.setProperty('--editor-height', `${viewport?.height ?? window.innerHeight}px`);
+      const height = viewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--editor-height', `${height}px`);
       document.documentElement.style.setProperty('--editor-top', `${viewport?.offsetTop ?? 0}px`);
+      document.documentElement.toggleAttribute('data-editor-compact', height < 500);
     };
     update();
     viewport?.addEventListener('resize', update);
@@ -114,6 +116,7 @@ export function AnnotationEditor({ open, source, initialLayers, initialTool = 'a
       window.removeEventListener('resize', update);
       document.documentElement.style.removeProperty('--editor-height');
       document.documentElement.style.removeProperty('--editor-top');
+      document.documentElement.removeAttribute('data-editor-compact');
     };
   }, [open]);
 
