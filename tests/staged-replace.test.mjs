@@ -44,6 +44,7 @@ test('staged replacements switch only after both objects exist, keep old pixels 
       '20261224090100_phase2_screenshot_replace.sql',
       '20261225090000_phase2_screenshot_layers.sql',
       '20261225090100_phase2_screenshot_staged_replace.sql',
+      '20261228090000_phase2_screenshot_quota_error.sql',
     ]) {
       await db.exec(await readFile(new URL('../supabase/migrations/' + name, import.meta.url), 'utf8'));
     }
@@ -176,6 +177,14 @@ test('staged replacements switch only after both objects exist, keep old pixels 
     await as(owner);
     assert.equal((await finish(rev4, 1400, null, null)).rows[0].ok, false, 'quota is checked again if usage grows after staging');
     assert.equal((await meta()).object_path, stage(rev2), 'quota failure leaves old pixels available');
+    await db.exec('reset role');
+    await db.query('delete from shasha_private.screenshot_replacement_jobs where id=$1', [rev4]);
+    await as(owner);
+    await assert.rejects(
+      () => prepare(owner, '33000000-0000-4000-8000-000000000005', 1400, null),
+      error => error.code === '54000' && /quota/i.test(error.message),
+      'quota rejection is reported as Postgres program_limit_exceeded',
+    );
     await db.exec('reset role');
     await db.query("update public.profiles set status='suspended' where id=$1", [owner]);
     await as(owner);

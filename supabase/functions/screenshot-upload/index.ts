@@ -5,6 +5,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {validatePng} from './validate.ts';
 import {MAX_LAYER_BYTES, normalizeLayerDocument, type LayerDocument} from './layers.ts';
+import {isScreenshotQuotaFailure, reserveFailureStatus} from './quota.ts';
 
 const maxBytes=5*1024*1024;
 const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173','https://shasha.akeel2011llm.workers.dev','https://shasha.akeel2011.workers.dev','https://shasha1.vercel.app','https://shasha.gulfit.uk']);
@@ -108,7 +109,7 @@ Deno.serve(async req=>{
    const size=image.length,baseSize=baseBytes?.length??null;
    const stagedPath=`${ownerId}/${id}/${replacementId}`;
    const prepared=await user.rpc('prepare_staged_screenshot_replace',{target:id,replacement_id:replacementId,new_size:size,base_size:baseSize});
-   if(prepared.error)return new Response('Unable to replace image',{status:prepared.error.code==='PGRST202'?503:403,headers});
+   if(prepared.error)return new Response(isScreenshotQuotaFailure(prepared.error)?'Screenshot quota exceeded':'Unable to replace image',{status:reserveFailureStatus(prepared.error),headers});
    if(prepared.data!==stagedPath)return new Response('Unable to replace image',{status:403,headers});
    if(!await uploadNew(admin,stagedPath,image,'image/png'))return new Response('Upload failed',{status:500,headers});
    if(baseBytes&&!await uploadNew(admin,`${stagedPath}/base`,baseBytes,'image/png'))return new Response('Upload failed',{status:500,headers});
@@ -124,7 +125,7 @@ Deno.serve(async req=>{
    const size=image.length,baseSize=baseBytes.length;
    if(replace)return stagedReplace(image,baseBytes,layers);
   const reservation=await user.rpc('reserve_layered_screenshot',{item_id:id,size_bytes:size,image_type:'image/png',base_size:baseSize,layers});
-  if(reservation.error)return new Response('Unable to reserve image',{status:reservation.error.code==='PGRST202'?503:403,headers});
+  if(reservation.error)return new Response(isScreenshotQuotaFailure(reservation.error)?'Screenshot quota exceeded':'Unable to reserve image',{status:reserveFailureStatus(reservation.error),headers});
   if(reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
   if(!await uploadNew(admin,path,image,'image/png'))return new Response('Upload failed',{status:500,headers});
   if(!await uploadNew(admin,`${path}/base`,baseBytes,'image/png'))return new Response('Upload failed',{status:500,headers});
@@ -136,7 +137,8 @@ Deno.serve(async req=>{
   const bytes=parsed.flat,size=bytes.length;
   if(replace)return stagedReplace(bytes,null,null);
  const reservation=await user.rpc('reserve_screenshot',{item_id:id,size_bytes:size,image_type:'image/png'});
- if(reservation.error||reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
+ if(reservation.error)return new Response(isScreenshotQuotaFailure(reservation.error)?'Screenshot quota exceeded':'Unable to reserve image',{status:reserveFailureStatus(reservation.error),headers});
+ if(reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
  if(!await uploadNew(admin,path,bytes,'image/png')){
   // Never remove here: another request may have finalized the same object.
   // The cleanup worker handles stale pending records after the upload window.

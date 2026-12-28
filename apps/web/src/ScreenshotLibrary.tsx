@@ -4,7 +4,7 @@ import { supabase } from './auth';
 import { captureStill } from './capture';
 import type { CopyKey, Translator } from './i18n';
 import {
-  filterLibraryItems, formatDate, isLayeredUnsupportedError, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, screenshotUploadRequest, sharedByMe,
+  filterLibraryItems, formatDate, isLayeredUnsupportedError, isScreenshotQuotaError, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, screenshotUploadRequest, sharedByMe,
   type AnnotationSaveMode, type ExtensionImport, type LayeredPayload, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
 } from './library';
 import { normalizeLayerDocument, type AnnotationLayerDocument } from './annotate';
@@ -376,8 +376,17 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       if (layered && result.error && isLayeredUnsupportedError(result.error)) {
         result = await send(undefined);
         noticeKey = 'layeredFallbackReplaced';
+      } else if (layered && result.error && isScreenshotQuotaError(result.error)) {
+        // Storage counts both PNGs; keep the annotated pixels if the flattened
+        // replacement alone fits the remaining quota.
+        result = await send(undefined);
+        noticeKey = 'layeredQuotaFallbackReplaced';
       }
-      if (result.error || result.data?.id !== item.id || result.data?.replaced !== true) throw new Error('Replace failed');
+      if (result.error || result.data?.id !== item.id || result.data?.replaced !== true) {
+        setError(result.error && isScreenshotQuotaError(result.error) ? 'replaceQuotaError' : 'replaceError');
+        setReplacePending(null);
+        return;
+      }
       refreshIds.current.add(item.id);
       setReplacePending(null);
       setSelectedId(null);
@@ -486,8 +495,16 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       if (layered && result.error && isLayeredUnsupportedError(result.error)) {
         result = await send(undefined);
         noticeKey = 'layeredFallbackSaved';
+      } else if (layered && result.error && isScreenshotQuotaError(result.error)) {
+        // The base PNG is stored beside the flattened PNG and both count toward
+        // the quota. Save the annotated image flattened when only that fits.
+        result = await send(undefined);
+        noticeKey = 'layeredQuotaFallbackSaved';
       }
-      if (result.error || result.data?.id !== itemId) throw new Error('Upload failed');
+      if (result.error || result.data?.id !== itemId) {
+        setError(result.error && isScreenshotQuotaError(result.error) ? 'uploadQuotaError' : 'uploadError');
+        return;
+      }
       pendingId.current = null;
       setPreview(null);
       setNotice(noticeKey);
