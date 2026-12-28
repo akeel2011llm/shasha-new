@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, readAnnotationSaveMode,
+  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, isScreenshotQuotaError, readAnnotationSaveMode,
   recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, shouldAutoSaveCapture, summarizeDiff,
   writeAnnotationSaveMode,
 } from '../apps/web/src/library.ts';
@@ -134,7 +134,7 @@ test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
     assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), true, `Response ${status}`);
     assert.equal(isLayeredUnsupportedError({context: {status}}), true, `context ${status}`);
   }
-  for (const status of [401, 403, 409, 413, 429, 500]) {
+  for (const status of [401, 403, 409, 413, 429, 500, 507]) {
     assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), false, `Response ${status}`);
   }
   assert.equal(isLayeredUnsupportedError(null), false);
@@ -142,4 +142,17 @@ test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
   assert.equal(isLayeredUnsupportedError(new Error('network')), false);
   assert.equal(isLayeredUnsupportedError({context: {}}), false);
   assert.equal(isLayeredUnsupportedError({context: {status: '415'}}), false);
+});
+
+test('only a quota rejection reports HTTP 507 and allows a flattened quota fallback', () => {
+  assert.equal(isScreenshotQuotaError({context: new Response(null, {status: 507})}), true);
+  assert.equal(isScreenshotQuotaError({context: {status: 507}}), true);
+  for (const status of [400, 401, 403, 404, 413, 415, 500, 503]) {
+    assert.equal(isScreenshotQuotaError({context: new Response(null, {status})}), false, `Response ${status}`);
+  }
+  assert.equal(isScreenshotQuotaError(null), false);
+  assert.equal(isScreenshotQuotaError(undefined), false);
+  assert.equal(isScreenshotQuotaError(new Error('network')), false);
+  assert.equal(isScreenshotQuotaError({context: {}}), false);
+  assert.equal(isScreenshotQuotaError({context: {status: '507'}}), false);
 });

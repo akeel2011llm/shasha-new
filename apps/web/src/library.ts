@@ -123,13 +123,24 @@ export function screenshotUploadRequest(
 // and a missing layered RPC reports 503 before reserving. Only those statuses
 // may be retried once as a flat PNG so annotation work is never lost while the
 // backend update is pending.
-export function isLayeredUnsupportedError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
+function functionErrorStatus(error: unknown): unknown {
+  if (!error || typeof error !== 'object') return undefined;
   const context = (error as { context?: unknown }).context;
-  let status: unknown;
-  if (context instanceof Response) status = context.status;
-  else if (context && typeof context === 'object') status = (context as { status?: unknown }).status;
+  if (context instanceof Response) return context.status;
+  if (context && typeof context === 'object') return (context as { status?: unknown }).status;
+  return undefined;
+}
+
+export function isLayeredUnsupportedError(error: unknown): boolean {
+  const status = functionErrorStatus(error);
   return status === 400 || status === 404 || status === 415 || status === 503;
+}
+
+// The upload function reports a full screenshot storage quota as HTTP 507.
+// Layered saves count both the flattened PNG and the editable base PNG, so a
+// quota rejection can still fit as a flattened PNG and should be retried once.
+export function isScreenshotQuotaError(error: unknown): boolean {
+  return functionErrorStatus(error) === 507;
 }
 
 // The share picker only offers approved accounts that do not already have
