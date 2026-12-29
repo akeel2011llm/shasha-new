@@ -22,8 +22,8 @@ email OTP with Turnstile. Google OAuth is deliberately disabled until an
 external-browser PKCE/state callback is implemented and verified.
 
 The current download is linked from Account at https://shasha1.vercel.app/.
-Artifact: `Shasha-Windows-0.1.7-x64.exe`, 110,890,089 bytes, SHA-256
-`880B062357A06F0D576586D874F60B885821829F1C8815DDD9C66DAA726E553E`.
+Artifact: `Shasha-Windows-0.1.7-x64.exe`, 110,887,897 bytes, SHA-256
+`65C92042635241BCE82F66B00B604845F2FB55E775A68AED86EB7456E94E3076`.
 This release merges the one-copy layered screenshot redesign (only the redacted
 base PNG is stored; merged images render on demand), unified sharing with
 recipient copy-on-edit, authenticated downloads through `screenshot-download`,
@@ -48,13 +48,13 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-0.1.7-x64.exe` is intentionally
-ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
-deploy it** until sign-in, ordinary-user network sync, native capture, consent,
-tray behavior, installer/update rollback, security, and Windows tests pass and
-the owner approves public distribution. Electron and the build tooling are
-MIT-licensed; this unsigned build uses no paid signing service but may trigger
-Windows SmartScreen and should not be presented as verified or signed.
+The published output `build/desktop/Shasha-Windows-0.1.7-x64.exe` is
+intentionally ignored by Git. It was uploaded to the existing public Blob
+download and verified by a fresh full download against its published SHA-256.
+This remains an unsigned pilot, not a signed/Store-approved installer or a
+claim that all release, security, recovery, OTP-delivery, and device-coverage
+gates have passed. Electron and the build tooling are MIT-licensed; no paid
+signing service is used, and Windows SmartScreen may warn.
 
 ## Consent and behavior
 

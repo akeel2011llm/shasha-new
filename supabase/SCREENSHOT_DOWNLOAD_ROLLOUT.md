@@ -74,3 +74,14 @@ old Storage policies or manually overwrite live paths.
 
 Any decision to reopen legacy Storage reads is a security downgrade and needs
 explicit owner confirmation; it is not the normal rollback procedure.
+
+## Cleanup timeout (applied 29 December 2026)
+
+`20261229100000_phase2_screenshot_cleanup_timeout.sql` increases pgsql-http's
+request timeout to 20 seconds in `shasha_private.run_screenshot_cleanup()`. Before
+this change, cron failures consistently stopped at about 5.04 seconds, matching
+the extension's default timeout; successful cleanup calls took about 4.0-4.8
+seconds. Direct authenticated calls to `screenshot-cleanup` returned 204, and
+the six queued legacy flattened objects were drained. Local and remote migration
+history match through `20261229100000`. Confirm later cron runs after this
+migration before treating scheduled cleanup reliability as proven.

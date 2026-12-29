@@ -25,8 +25,7 @@ function windowsPilotDownload(): string | null {
 }
 
 const windowsPilotUrl = windowsPilotDownload();
-// Keep this in step with the tested portable EXE named by the download env var.
-const WINDOWS_PILOT_SHA256 = '880B062357A06F0D576586D874F60B885821829F1C8815DDD9C66DAA726E553E';
+const windowsPilotSha256 = String(import.meta.env.VITE_WINDOWS_PILOT_SHA256 ?? '').trim();
 
 const shortcutRows: { action: CaptureShortcutAction; label: CopyKey; hint: CopyKey }[] = [
   { action: 'capture', label: 'shortcutCaptureLabel', hint: 'shortcutCaptureHint' },
@@ -343,9 +342,9 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               </a>
               <p className="field-hint">{t('windowsDownloadMeta')}</p>
               <p className="field-hint">{t('windowsDownloadWarning')}</p>
-              <p className="field-hint">
-                {t('windowsDownloadChecksum')} <code dir="ltr">{WINDOWS_PILOT_SHA256}</code>
-              </p>
+              {windowsPilotSha256 && <p className="field-hint">
+                {t('windowsDownloadChecksum')} <code dir="ltr">{windowsPilotSha256}</code>
+              </p>}
               <p className="field-hint">{t('windowsDownloadSteps')}</p>
               <p className="field-hint">{t('windowsDownloadSeparate')}</p>
             </div>
