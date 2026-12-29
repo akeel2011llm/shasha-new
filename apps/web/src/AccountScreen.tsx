@@ -157,19 +157,6 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
           </div>
           <fieldset className="save-mode-group">
             <legend>{t('annotationSaveMode')}</legend>
-            <label className={`save-mode-option ${saveMode === 'copy' ? 'active' : ''}`}>
-              <input
-                type="radio"
-                name="annotation-save-mode"
-                value="copy"
-                checked={saveMode === 'copy'}
-                onChange={() => choose('copy')}
-              />
-              <span>
-                <strong>{t('saveAsCopy')}</strong>
-                <small>{t('saveAsCopyHint')}</small>
-              </span>
-            </label>
             <label className={`save-mode-option ${saveMode === 'replace' ? 'active' : ''}`}>
               <input
                 type="radio"
@@ -181,6 +168,19 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
               <span>
                 <strong>{t('replaceOriginal')}</strong>
                 <small>{t('replaceOriginalHint')}</small>
+              </span>
+            </label>
+            <label className={`save-mode-option ${saveMode === 'copy' ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name="annotation-save-mode"
+                value="copy"
+                checked={saveMode === 'copy'}
+                onChange={() => choose('copy')}
+              />
+              <span>
+                <strong>{t('saveAsCopy')}</strong>
+                <small>{t('saveAsCopyHint')}</small>
               </span>
             </label>
           </fieldset>

@@ -1,7 +1,7 @@
 {
   "name": "@shasha/desktop",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Shasha for Windows",
   "main": "main.cjs",
   "scripts": {
@@ -17,11 +17,33 @@
     "appId": "uk.gulfit.shasha",
     "productName": "Shasha",
     "artifactName": "Shasha-Windows-${version}-${arch}.${ext}",
-    "directories": { "output": "../../build/desktop" },
-    "files": ["main.cjs", "preload.cjs", "policy.cjs", "capture.cjs", "capture-preload.cjs", "capture.html", "capture-picker.js", "assets/**/*", "!assets/foreground.exe"],
-    "extraResources": [{ "from": "assets/foreground.exe", "to": "foreground.exe" }],
+    "directories": {
+      "output": "../../build/desktop"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "policy.cjs",
+      "capture.cjs",
+      "capture-preload.cjs",
+      "capture.html",
+      "capture-picker.js",
+      "assets/**/*",
+      "!assets/foreground.exe"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/foreground.exe",
+        "to": "foreground.exe"
+      }
+    ],
     "asar": true,
-    "portable": { "unpackDirName": true },
-    "win": { "target": "portable", "signAndEditExecutable": false }
+    "portable": {
+      "unpackDirName": true
+    },
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    }
   }
 }
