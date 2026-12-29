@@ -106,15 +106,15 @@ test('screenshot upload requests keep flat PNGs raw and send layered saves as mu
   assert.equal(layered.headers['x-item-id'], itemId);
   assert.equal(layered.headers['x-replace'], 'true');
   assert.equal(layered.headers['x-replace-id'], replacementId);
-  const imagePart = layered.body.get('image');
+  // One-copy layered storage sends only the redacted base and layer JSON; the
+  // merged image is rendered locally on demand and never uploaded.
+  assert.equal(layered.body.get('image'), null);
   const basePart = layered.body.get('base');
-  assert.ok(imagePart instanceof Blob);
   assert.ok(basePart instanceof Blob);
-  assert.equal(imagePart.size, 3);
   assert.equal(basePart.size, 2);
   assert.equal(layered.body.get('layers'), JSON.stringify(layers));
-  const uploaded = await new Response(imagePart).arrayBuffer();
-  assert.deepEqual([...new Uint8Array(uploaded)], [1, 2, 3]);
+  const uploaded = await new Response(basePart).arrayBuffer();
+  assert.deepEqual([...new Uint8Array(uploaded)], [4, 5]);
 });
 
 test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {

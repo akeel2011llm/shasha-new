@@ -70,7 +70,7 @@ Release completed features only. Before public launch, review Bahrain PDPL, cros
 ## 6. Cost and suggested defaults
 
 - Start free. Supabase Free currently lists 500 MB database, 1 GB files, 5 GB egress and 5 GB cached egress; inactivity can pause projects. Monitor quotas and backup/reliability needs.
-- Proposed adjustable pilot limits: 7-day expiry, permanent save within quota, 25 MB/user, 5 MB/image, 64 KiB/text; global alert at 80% storage. Confirm against real image sizes before launch.
+- Approved pilot limits: 7-day expiry, permanent save within quota, 256 MB/user, 250 screenshots/account, 5 MB/image, 64 KiB/text; global alert at 80% storage. Layered screenshots store one redacted base PNG plus editable annotation JSON; merged PNGs are rendered on demand and never persisted as a second copy.
 - Cloudflare Pages static hosting and Turnstile offer free plans. Public OTP requires a separate custom SMTP provider; check free-tier delivery limits. SMS may cost per message. Chrome Store registration has a fee; Windows signing may cost extra.
 - No spending or commercial billing without Aqeel's approval. Review whether the public GitHub repo should be private before commercial launch.
 - Development approval notices run on a two-minute schedule with a four-attempt rolling 24-hour cap to reserve free email capacity for OTP. The admin dashboard remains the source of truth; no email-based approval links.

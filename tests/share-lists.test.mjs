@@ -16,19 +16,30 @@ test('share lists are owner-only, report recipient status and disappear on revoc
   const otherTextId = '20000000-0000-4000-8000-000000000003';
   const imageId = '20000000-0000-4000-8000-000000000002';
   try {
-    await db.exec(`create role anon; create role authenticated; create schema auth; create schema storage;
+    await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; create schema storage;
       create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+      create function auth.role() returns text language sql stable as $$select current_setting('request.jwt.claim.role',true)$$;
+      grant usage on schema auth to authenticated,service_role; grant execute on function auth.uid(),auth.role() to authenticated,service_role;
       create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
       create table storage.objects(id uuid primary key,bucket_id text,name text,metadata jsonb);
       alter table storage.objects enable row level security;
-      grant usage on schema storage to authenticated; grant select on storage.objects to authenticated;`);
-    await migrate(db, '20261220174941_phase1_access.sql');
-    await migrate(db, '20261221052659_phase2_clipboard.sql');
-    await migrate(db, '20261221054745_phase2_clipboard_sharing.sql');
-    await migrate(db, '20261221064551_phase2_screenshots.sql');
-    await migrate(db, '20261223090000_phase2_share_lists.sql');
+      grant usage on schema storage to authenticated,service_role; grant select on storage.objects to authenticated,service_role;`);
+    for (const name of [
+      '20261220174941_phase1_access.sql',
+      '20261221052659_phase2_clipboard.sql',
+      '20261221054745_phase2_clipboard_sharing.sql',
+      '20261221064551_phase2_screenshots.sql',
+      '20261223090000_phase2_share_lists.sql',
+      '20261224090100_phase2_screenshot_replace.sql',
+      '20261225090000_phase2_screenshot_layers.sql',
+      '20261225090100_phase2_screenshot_staged_replace.sql',
+      '20261226090000_phase2_screenshot_layer_sharing.sql',
+      '20261228090000_phase2_screenshot_quota_error.sql',
+      '20261229090000_phase2_screenshot_single_copy.sql',
+    ]) {
+      await migrate(db, name);
+    }
     await db.query("insert into auth.users values ($1,'owner@test.invalid',now()),($2,'reader@test.invalid',now()),($3,'other@test.invalid',now())", [a, b, c]);
     await db.exec("update public.profiles set status='approved'; update public.profiles set role='admin' where id='" + c + "'");
     await db.exec(`insert into public.screenshot_items(id,owner_id,object_path,byte_size,mime_type,status,created_at,expires_at)
@@ -59,6 +70,8 @@ test('share lists are owner-only, report recipient status and disappear on revoc
     assert.equal(imageShares[0].item_id, imageId);
     assert.equal(imageShares[0].recipient_email, 'reader@test.invalid');
     assert.equal(imageShares[0].recipient_status, 'approved');
+    assert.deepEqual(Object.keys(imageShares[0]).sort(), ['item_id', 'recipient_email', 'recipient_status', 'shared_at']);
+    assert.equal('share_layers' in imageShares[0], false);
 
     // An approved recipient and an approved administrator only ever see their
     // own (empty) lists; sharing an item does not reveal its recipient list.

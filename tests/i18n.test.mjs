@@ -14,6 +14,14 @@ test('English and Arabic dictionaries expose the same keys and placeholders', ()
   }
 });
 
+test('screenshot quota copy reflects 256 MB and unified layer sharing has no toggle keys', () => {
+  assert.match(translations.en.uploadQuotaError, /256 MB/);
+  assert.match(translations.ar.uploadQuotaError, /256/);
+  assert.equal('layerShareOn' in translations.en, false);
+  assert.equal('layerShareOn' in translations.ar, false);
+  assert.equal('share_layers' in translations.en, false);
+});
+
 test('translation variables are interpolated without touching unknown names', () => {
   assert.equal(copy('en')('expiresOn', {date: '24 Dec'}), 'Expires 24 Dec');
   assert.match(copy('ar')('removeAccess', {email: 'reader@example.com'}), /reader@example\.com/);

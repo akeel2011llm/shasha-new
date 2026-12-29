@@ -54,7 +54,7 @@ function statusKey(status: ShareRow['recipient_status']): CopyKey {
   return status === 'suspended' ? 'pausedRecipient' : status;
 }
 
-export function SharePanel({ kind, itemId, shares, status, recipients, onRefreshRecipients, onChanged, layered = false, t }: {
+export function SharePanel({ kind, itemId, shares, status, recipients, onRefreshRecipients, onChanged, t }: {
   kind: 'clipboard' | 'screenshot';
   itemId: string;
   shares: ShareRow[];
@@ -62,7 +62,6 @@ export function SharePanel({ kind, itemId, shares, status, recipients, onRefresh
   recipients: RecipientDirectory;
   onRefreshRecipients: () => Promise<void>;
   onChanged: () => Promise<void>;
-  layered?: boolean;
   t: Translator;
 }) {
   const [selected, setSelected] = useState('');
@@ -98,24 +97,6 @@ export function SharePanel({ kind, itemId, shares, status, recipients, onRefresh
       setMessage({ kind: 'success', text: t(enable ? 'shareSuccess' : 'revokeSuccess', { email: recipient }) });
     } catch {
       setMessage({ kind: 'error', text: t(enable ? 'shareError' : 'revokeError') });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function updateLayerShare(recipient: string, allow: boolean) {
-    if (!supabase || busy || kind !== 'screenshot' || !layered) return;
-    setBusy(`layers:${recipient}`);
-    setMessage(null);
-    try {
-      const result = await supabase.rpc('set_screenshot_layer_share', {
-        target: itemId, recipient_email: recipient, allow_layers: allow,
-      });
-      if (result.error || result.data !== true) throw result.error ?? new Error('Layer share was not accepted');
-      await onChanged();
-      setMessage({ kind: 'success', text: t(allow ? 'layerShareEnabled' : 'layerShareDisabled') });
-    } catch {
-      setMessage({ kind: 'error', text: t('layerShareError') });
     } finally {
       setBusy(null);
     }
@@ -159,15 +140,6 @@ export function SharePanel({ kind, itemId, shares, status, recipients, onRefresh
                         </div>
                       </div>
                       <div className="share-actions">
-                        {kind === 'screenshot' && layered && (
-                          <button type="button" className="button ghost small"
-                            disabled={busy !== null || (share.recipient_status !== 'approved' && !share.share_layers)}
-                            aria-pressed={!!share.share_layers}
-                            aria-label={t('toggleLayerShareFor', { email: share.recipient_email })}
-                            onClick={() => void updateLayerShare(share.recipient_email, !share.share_layers)}>
-                            {busy === `layers:${share.recipient_email}` ? '…' : t(share.share_layers ? 'layerShareOn' : 'layerShareOff')}
-                          </button>
-                        )}
                         <button
                           type="button"
                           className="button ghost small"
@@ -184,7 +156,6 @@ export function SharePanel({ kind, itemId, shares, status, recipients, onRefresh
               )}
       {paused && <p className="field-hint">{t('pausedRecipientHint')}</p>}
       {status === 'error' && itemShares.length > 0 && <p className="field-hint">{t('sharesLoadError')}</p>}
-      {kind === 'screenshot' && layered && <p className="field-hint">{t('layerSharingHint')}</p>}
 
       <div className="share-picker">
         {recipients.status === 'loading'

@@ -1,7 +1,7 @@
-// Upload service for private screenshots. It accepts either a raw PNG (flat
-// screenshot) or multipart/form-data with the flattened PNG, the private
-// redacted base PNG and a validated annotation-layer document. No image
-// contents, layer text or tokens are logged.
+// Upload service for private screenshots. Layered uploads accept the private
+// redacted base PNG and validated annotation-layer JSON; the merged image is
+// rendered on demand, so no permanent flattened copy is stored. Flat uploads
+// still accept a raw PNG. No image contents, layer text or tokens are logged.
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
 import {validatePng} from './validate.ts';
 import {MAX_LAYER_BYTES, normalizeLayerDocument, type LayerDocument} from './layers.ts';
@@ -11,7 +11,7 @@ const maxBytes=5*1024*1024;
 const allowedOrigins=new Set(['http://127.0.0.1:5173','http://127.0.0.1:4173','https://shasha.akeel2011llm.workers.dev','https://shasha.akeel2011.workers.dev','https://shasha1.vercel.app','https://shasha.gulfit.uk']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-type LayeredInput={image:Uint8Array;base:Uint8Array;layers:LayerDocument};
+type LayeredInput={base:Uint8Array;layers:LayerDocument};
 type ParsedUpload={kind:'flat';flat:Uint8Array}|{kind:'layered';layered:LayeredInput};
 type ParseError={error:string;status:number};
 
@@ -42,19 +42,25 @@ async function parseUpload(req:Request):Promise<ParsedUpload|ParseError>{
   let form:FormData;
   try{form=await req.formData();}catch{return {error:'Invalid body',status:400};}
   const image=form.get('image'),base=form.get('base'),rawLayers=form.get('layers');
-  if(!(image instanceof Blob)||!(base instanceof Blob)||typeof rawLayers!=='string')return {error:'Invalid request',status:400};
-  if(image.size>maxBytes||base.size>maxBytes)return {error:'Image too large',status:413};
+  if(!(base instanceof Blob)||typeof rawLayers!=='string'||(image!==null&&!(image instanceof Blob)))return {error:'Invalid request',status:400};
+  if(base.size>maxBytes||(image instanceof Blob&&image.size>maxBytes))return {error:'Image too large',status:413};
   if(new TextEncoder().encode(rawLayers).byteLength>MAX_LAYER_BYTES)return {error:'Annotation layers too large',status:413};
-  const imageBytes=new Uint8Array(await image.arrayBuffer());
   const baseBytes=new Uint8Array(await base.arrayBuffer());
-  if(!validatePng(imageBytes)||!validatePng(baseBytes))return {error:'Unsupported image',status:415};
-  const imageDimensions=pngSize(imageBytes),baseDimensions=pngSize(baseBytes);
-  if(imageDimensions.width!==baseDimensions.width||imageDimensions.height!==baseDimensions.height)return {error:'Unsupported image',status:415};
+  if(!validatePng(baseBytes))return {error:'Unsupported image',status:415};
+  const baseDimensions=pngSize(baseBytes);
+  // Older clients still send the flattened PNG. Validate it for compatibility
+  // but never store it.
+  if(image instanceof Blob){
+   const imageBytes=new Uint8Array(await image.arrayBuffer());
+   if(!validatePng(imageBytes))return {error:'Unsupported image',status:415};
+   const imageDimensions=pngSize(imageBytes);
+   if(imageDimensions.width!==baseDimensions.width||imageDimensions.height!==baseDimensions.height)return {error:'Unsupported image',status:415};
+  }
   let parsed:unknown;
   try{parsed=JSON.parse(rawLayers);}catch{return {error:'Invalid layers',status:400};}
-  const layers=normalizeLayerDocument(parsed,imageDimensions.width,imageDimensions.height);
+  const layers=normalizeLayerDocument(parsed,baseDimensions.width,baseDimensions.height);
   if(!layers)return {error:'Invalid layers',status:400};
-  return {kind:'layered',layered:{image:imageBytes,base:baseBytes,layers}};
+  return {kind:'layered',layered:{base:baseBytes,layers}};
  }
  const raw=await readRaw(req);
  if(!(raw instanceof Uint8Array))return raw;
@@ -104,30 +110,31 @@ Deno.serve(async req=>{
   // A staged object cannot be read under the Storage policy until the owner-
   // checked finalize RPC switches the metadata pointer. The previous object
   // stays untouched and readable if either upload or finalization fails.
-  const stagedReplace=async(image:Uint8Array,baseBytes:Uint8Array|null,layers:LayerDocument|null)=>{
+  const stagedReplace=async(image:Uint8Array|null,baseBytes:Uint8Array|null,layers:LayerDocument|null)=>{
    if(!replacementId)return new Response('Invalid request',{status:400,headers});
-   const size=image.length,baseSize=baseBytes?.length??null;
+   const size=image?.length??null,baseSize=baseBytes?.length??null;
+   const storedSize=baseSize??size;
+   if(storedSize===null)return new Response('Invalid request',{status:400,headers});
    const stagedPath=`${ownerId}/${id}/${replacementId}`;
-   const prepared=await user.rpc('prepare_staged_screenshot_replace',{target:id,replacement_id:replacementId,new_size:size,base_size:baseSize});
+   const prepared=await user.rpc('prepare_staged_screenshot_replace',{target:id,replacement_id:replacementId,new_size:storedSize,base_size:baseSize});
    if(prepared.error)return new Response(isScreenshotQuotaFailure(prepared.error)?'Screenshot quota exceeded':'Unable to replace image',{status:reserveFailureStatus(prepared.error),headers});
    if(prepared.data!==stagedPath)return new Response('Unable to replace image',{status:403,headers});
-   if(!await uploadNew(admin,stagedPath,image,'image/png'))return new Response('Upload failed',{status:500,headers});
+   if(image&&!await uploadNew(admin,stagedPath,image,'image/png'))return new Response('Upload failed',{status:500,headers});
    if(baseBytes&&!await uploadNew(admin,`${stagedPath}/base`,baseBytes,'image/png'))return new Response('Upload failed',{status:500,headers});
    const finalized=await user.rpc('finalize_staged_screenshot_replace',{
-    target:id,replacement_id:replacementId,new_size:size,base_size:baseSize,layers,
+    target:id,replacement_id:replacementId,new_size:storedSize,base_size:baseSize,layers,
    });
    if(finalized.error||finalized.data!==true)return new Response('Upload could not be finalized',{status:403,headers});
    return new Response(JSON.stringify({id,replaced:true,...(layers?{layered:true}:{})}),{status:200,headers:{...headers,'Content-Type':'application/json'}});
   };
 
   if(parsed.kind==='layered'){
-   const {image,base:baseBytes,layers}=parsed.layered;
-   const size=image.length,baseSize=baseBytes.length;
-   if(replace)return stagedReplace(image,baseBytes,layers);
-  const reservation=await user.rpc('reserve_layered_screenshot',{item_id:id,size_bytes:size,image_type:'image/png',base_size:baseSize,layers});
+   const {base:baseBytes,layers}=parsed.layered;
+   const size=baseBytes.length;
+   if(replace)return stagedReplace(null,baseBytes,layers);
+  const reservation=await user.rpc('reserve_layered_screenshot',{item_id:id,size_bytes:size,image_type:'image/png',base_size:size,layers});
   if(reservation.error)return new Response(isScreenshotQuotaFailure(reservation.error)?'Screenshot quota exceeded':'Unable to reserve image',{status:reserveFailureStatus(reservation.error),headers});
   if(reservation.data!==path)return new Response('Unable to reserve image',{status:403,headers});
-  if(!await uploadNew(admin,path,image,'image/png'))return new Response('Upload failed',{status:500,headers});
   if(!await uploadNew(admin,`${path}/base`,baseBytes,'image/png'))return new Response('Upload failed',{status:500,headers});
   const completed=await user.rpc('finalize_screenshot',{item_id:id});
   if(completed.error||completed.data!==true)return new Response('Upload could not be finalized',{status:403,headers});
