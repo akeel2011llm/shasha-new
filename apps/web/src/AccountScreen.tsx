@@ -15,6 +15,19 @@ function readScrollCaptureMode(): ScrollCaptureMode {
   try { return localStorage.getItem('shasha-extension-scroll-mode') === 'manual' ? 'manual' : 'auto'; } catch { return 'auto'; }
 }
 
+function windowsPilotDownload(): string | null {
+  const configuredUrl = String(import.meta.env.VITE_WINDOWS_PILOT_DOWNLOAD_URL ?? '').trim();
+  if (!configuredUrl) return null;
+  try {
+    const url = new URL(configuredUrl);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+const windowsPilotUrl = windowsPilotDownload();
+// Keep this in step with the tested portable EXE named by the download env var.
+const WINDOWS_PILOT_SHA256 = '880B062357A06F0D576586D874F60B885821829F1C8815DDD9C66DAA726E553E';
+
 const shortcutRows: { action: CaptureShortcutAction; label: CopyKey; hint: CopyKey }[] = [
   { action: 'capture', label: 'shortcutCaptureLabel', hint: 'shortcutCaptureHint' },
   { action: 'assisted', label: 'shortcutAssistedLabel', hint: 'shortcutAssistedHint' },
@@ -316,6 +329,27 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
             </a>
             <p className="field-hint">{t('extensionInstallSteps')}</p>
           </div>
+
+          <div className="panel-divider" />
+          <div className="panel-heading" id="windows-download">
+            <Icon name="download" />
+            <div><h2>{t('windowsDownloadTitle')}</h2><p>{t('windowsDownloadHint')}</p></div>
+          </div>
+          {windowsPilotUrl ? (
+            <div className="extension-download">
+              <a className="button primary" href={windowsPilotUrl} download="Shasha-Windows-0.1.7-x64.exe">
+                <Icon name="download" size={16} />
+                <span>{t('windowsDownloadButton')}</span>
+              </a>
+              <p className="field-hint">{t('windowsDownloadMeta')}</p>
+              <p className="field-hint">{t('windowsDownloadWarning')}</p>
+              <p className="field-hint">
+                {t('windowsDownloadChecksum')} <code dir="ltr">{WINDOWS_PILOT_SHA256}</code>
+              </p>
+              <p className="field-hint">{t('windowsDownloadSteps')}</p>
+              <p className="field-hint">{t('windowsDownloadSeparate')}</p>
+            </div>
+          ) : <p className="field-hint">{t('windowsDownloadUnavailable')}</p>}
         </section>
       </div>
     </section>

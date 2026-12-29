@@ -12,7 +12,7 @@ alongside the cloud-enabled pilot. The build clears the previous archive and
 excludes `assets/web` from `app.asar`, so the cloud-enabled UI and its
 configuration cannot leak into the capture-only package.
 
-## Cloud-enabled pilot 0.1.6 (published)
+## Cloud-enabled pilot 0.1.7 (published)
 
 This is an **unsigned Windows x64 portable pilot**, not a generally available
 installer. It bundles the existing React web UI behind a loopback-only local
@@ -22,19 +22,23 @@ email OTP with Turnstile. Google OAuth is deliberately disabled until an
 external-browser PKCE/state callback is implemented and verified.
 
 The current download is linked from Account at https://shasha1.vercel.app/.
-Artifact: `Shasha-Windows-0.1.6-x64.exe`, 110,876,009 bytes, SHA-256
-`59CC2B2114452452547D4191A7A78557A67588CAB6941E34B9379F695BF7C762`.
-Quit the older Capture program before enabling the same Windows shortcuts.
-This remains an unsigned pilot; read the known-limit notes below.
+Artifact: `Shasha-Windows-0.1.7-x64.exe`, 110,890,089 bytes, SHA-256
+`880B062357A06F0D576586D874F60B885821829F1C8815DDD9C66DAA726E553E`.
+This release merges the one-copy layered screenshot redesign (only the redacted
+base PNG is stored; merged images render on demand), unified sharing with
+recipient copy-on-edit, authenticated downloads through `screenshot-download`,
+automatic capture saving for the matching approved signed-in owner while online,
+and the 256 MiB / 250 item quota. Quit the older Capture or 0.1.6 program before
+enabling the same Windows shortcuts. This remains an unsigned pilot; read the
+known-limit notes below.
 
 ## Build locally
 
-The current source builds the **published 0.1.6 usability pilot**:
-full-window annotation/crop with real Fit, corrected fill opacity, persistent
-Text/Screenshots navigation, and touch pan/pinch shared with the web client.
-It passed an isolated ordinary-session EXE smoke. The owner approved publication;
-the website now offers 0.1.6. Existing installations are not auto-updated:
-quit the previous tray process completely before running the new EXE.
+The current source builds the **published 0.1.7 cloud pilot** from the merged
+web UI. Tests, typecheck, production build and portable packaging passed before
+publication. The owner approved publication; the website now offers 0.1.7.
+Existing installations are not auto-updated: quit the previous tray process
+completely before running the new EXE.
 
 From the repository root, with the same ignored `apps/web/.env.local` publishable
 configuration used for web development:
@@ -44,7 +48,7 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The output `build/desktop/Shasha-Windows-0.1.6-x64.exe` is intentionally
+The output `build/desktop/Shasha-Windows-0.1.7-x64.exe` is intentionally
 ignored by Git. **Do not put this EXE under `apps/web/public/downloads` or
 deploy it** until sign-in, ordinary-user network sync, native capture, consent,
 tray behavior, installer/update rollback, security, and Windows tests pass and
