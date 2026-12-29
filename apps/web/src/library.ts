@@ -54,13 +54,13 @@ export function sharesForItem(shares: ShareRow[], itemId: string): ShareRow[] {
 export const SAVE_MODE_KEY = 'shasha-annotation-save-mode';
 export type AnnotationSaveMode = 'copy' | 'replace';
 
-// The annotation save destination is a per-device account preference. "copy"
-// is the safe default; "replace" only applies to existing owned screenshots.
+// Replacing is the default so annotation edits keep one visible library item.
+// Users can explicitly choose copy mode; shared-recipient edits always copy.
 export function readAnnotationSaveMode(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): AnnotationSaveMode {
   try {
-    return storage?.getItem(SAVE_MODE_KEY) === 'replace' ? 'replace' : 'copy';
+    return storage?.getItem(SAVE_MODE_KEY) === 'copy' ? 'copy' : 'replace';
   } catch {
-    return 'copy';
+    return 'replace';
   }
 }
 

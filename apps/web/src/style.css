@@ -502,6 +502,8 @@ textarea { resize: vertical; line-height: 1.65; }
 .shot-foot { display: flex; flex-direction: column; gap: 11px; padding: 11px 12px 12px; flex: 1; }
 .shot-foot .item-actions { margin-top: auto; }
 .shot-foot .item-actions .button { flex: 1; }
+.shot-card .item-actions .action-icon-button { flex: 0 0 auto; width: 44px; height: 44px; }
+.screenshot-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Dialogs and the item drawer */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; padding: 18px; background: rgb(20 18 15 / .46); backdrop-filter: blur(2px); animation: fade-in .16s ease-out; }

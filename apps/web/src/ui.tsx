@@ -7,7 +7,7 @@ import { BuildIndicator } from './BuildIndicator';
 export type IconName =
   | 'text' | 'image' | 'account' | 'shield' | 'close' | 'plus'
   | 'copy' | 'download' | 'search' | 'lock' | 'check' | 'refresh'
-  | 'scroll' | 'edit' | 'menu' | 'sun' | 'moon' | 'logout';
+  | 'scroll' | 'edit' | 'crop' | 'info' | 'menu' | 'sun' | 'moon' | 'logout';
 
 const iconPaths: Record<IconName, ReactNode> = {
   text: <><path d="M5 6h14M5 11h14M5 16h9" /></>,
@@ -24,6 +24,8 @@ const iconPaths: Record<IconName, ReactNode> = {
   refresh: <><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8m0-4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" /></>,
   scroll: <><rect x="7" y="3.5" width="10" height="17" rx="2" /><path d="M12 7v7m0 0-2.2-2.2M12 14l2.2-2.2M4 8v8M20 8v8" /></>,
   edit: <><path d="M4 20h4.2L19.3 8.9a2.1 2.1 0 0 0-3-3L5.2 17 4 20Z" /><path d="m14.8 7.4 2.8 2.8" /></>,
+  crop: <><path d="M7 3v14a2 2 0 0 0 2 2h12M3 7h14a2 2 0 0 1 2 2v12" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
   menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10-1.4 1.4" /></>,
   moon: <><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></>,

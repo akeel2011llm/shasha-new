@@ -34,11 +34,11 @@ known-limit notes below.
 
 ## Build locally
 
-The current source builds the **published 0.1.7 cloud pilot** from the merged
-web UI. Tests, typecheck, production build and portable packaging passed before
-publication. The owner approved publication; the website now offers 0.1.7.
-Existing installations are not auto-updated: quit the previous tray process
-completely before running the new EXE.
+The public download remains the **0.1.7 cloud pilot** until 0.1.8 publication
+is separately approved. The current source builds a local **0.1.8 candidate**
+with single-item annotation replacement by default and annotated/original-base
+download choices. Existing installations are not auto-updated: quit the
+previous tray process completely before running a new EXE.
 
 From the repository root, with the same ignored `apps/web/.env.local` publishable
 configuration used for web development:
@@ -48,13 +48,12 @@ npm ci
 npm run pack:win -w @shasha/desktop
 ```
 
-The published output `build/desktop/Shasha-Windows-0.1.7-x64.exe` is
-intentionally ignored by Git. It was uploaded to the existing public Blob
-download and verified by a fresh full download against its published SHA-256.
-This remains an unsigned pilot, not a signed/Store-approved installer or a
-claim that all release, security, recovery, OTP-delivery, and device-coverage
-gates have passed. Electron and the build tooling are MIT-licensed; no paid
-signing service is used, and Windows SmartScreen may warn.
+The output `build/desktop/Shasha-Windows-0.1.8-x64.exe` is intentionally
+ignored by Git. This local candidate is not published. It remains an unsigned
+pilot, not a signed/Store-approved installer or a claim that all release,
+security, recovery, OTP-delivery, and device-coverage gates have passed.
+Electron and the build tooling are MIT-licensed; no paid signing service is
+used, and Windows SmartScreen may warn.
 
 ## Consent and behavior
 

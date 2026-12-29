@@ -42,7 +42,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   const [error, setError] = useState<CopyKey | null>(null);
   const [notice, setNotice] = useState<CopyKey | null>(null);
   const [filter, setFilter] = useState<LibraryFilter>('all');
-  const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | 'open' | 'replace' | null>(null);
+  const [busy, setBusy] = useState<'capture' | 'file' | 'upload' | 'delete' | 'open' | 'replace' | 'download' | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -310,6 +310,41 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       source: preview.layered ? preview.layered.base : preview.blob,
       layers: preview.layered?.layers ?? null,
     });
+  }
+
+  async function downloadItem(item: ScreenshotPreview, version: 'annotated' | 'original' = 'annotated') {
+    if (!supabase || busy) return;
+    setBusy('download');
+    setError(null);
+    try {
+      let blob: Blob;
+      if (item.has_layers) {
+        // Fetch the base through the current-authorized endpoint. Annotations
+        // are fetched separately, so each download reflects current access.
+        const base = await downloadScreenshot(supabase, item.id, 'base');
+        if (version === 'original') {
+          blob = base;
+        } else {
+          const result = await supabase.rpc('get_screenshot_layers', { target: item.id });
+          if (result.error || result.data == null) throw new Error('Download unavailable');
+          const layers = normalizeLayerDocument(result.data);
+          if (!layers) throw new Error('Download unavailable');
+          blob = await renderLayeredPng(base, layers);
+        }
+      } else {
+        blob = await downloadScreenshot(supabase, item.id);
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `shasha-${item.id}${item.has_layers && version === 'original' ? '-original' : ''}.png`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch {
+      setError('loadError');
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function openExistingEditor(item: ScreenshotPreview, initialTool?: 'crop') {
@@ -662,11 +697,11 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
               <img src={preview.url} alt={t('previewAlt')} />
               <div className="preview-actions">
                 <button type="button" className="button secondary" onClick={openPreviewEditor} disabled={busy !== null}>
-                  <Icon name="edit" size={16} />{t('annotatePreview')}
+                  <Icon name="edit" size={16} />{t('annotate')}
                 </button>
-                <button type="button" className="button ghost" onClick={discardPreview} disabled={busy === 'upload'}>{t('discard')}</button>
+                <button type="button" className="button ghost" onClick={discardPreview} disabled={busy === 'upload'}><Icon name="close" size={16} />{t('discard')}</button>
                 <button type="button" className="button primary" onClick={() => void saveScreenshot()} disabled={busy !== null}>
-                  {busy === 'upload' ? '…' : t('saveScreenshot')}
+                  <Icon name="check" size={16} />{busy === 'upload' ? '…' : t('saveAction')}
                 </button>
               </div>
             </section>
@@ -712,21 +747,24 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                           : itemShares > 0 && <span className="tag shared-tag">{t('shared')} · {itemShares}</span>}
                       </div>
                       <div className="item-actions">
-                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`} aria-label={t('download')} title={t('download')}>
-                          <Icon name="download" size={16} /><span className="download-label">{t('download')}</span>
-                        </a>
+                        <button type="button" className="icon-button action-icon-button" onClick={() => void downloadItem(item)} disabled={busy !== null} aria-label={t(item.has_layers ? 'downloadAnnotated' : 'download')} title={t(item.has_layers ? 'downloadAnnotated' : 'download')}>
+                          <Icon name="download" size={17} />
+                        </button>
+                        {item.has_layers && <button type="button" className="icon-button action-icon-button" onClick={() => void downloadItem(item, 'original')} disabled={busy !== null} aria-label={t('downloadOriginal')} title={t('downloadOriginal')}>
+                          <Icon name="image" size={17} />
+                        </button>}
                         {item.owner_id === userId && (
                           <>
-                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item)}>
-                              <Icon name="edit" size={16} />{t('annotate')}
+                            <button type="button" className="icon-button action-icon-button" disabled={busy !== null} onClick={() => void openExistingEditor(item)} aria-label={t('annotate')} title={t('annotate')}>
+                              <Icon name="edit" size={17} />
                             </button>
-                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item, 'crop')}>
-                              {t('toolCrop')}
+                            <button type="button" className="icon-button action-icon-button" disabled={busy !== null} onClick={() => void openExistingEditor(item, 'crop')} aria-label={t('toolCrop')} title={t('toolCrop')}>
+                              <Icon name="crop" size={17} />
                             </button>
                           </>
                         )}
-                        <button type="button" className="button secondary small" aria-label={t('openShotDetails')} onClick={() => setSelectedId(item.id)}>
-                          {t('details')}
+                        <button type="button" className="icon-button action-icon-button" aria-label={t('openShotDetails')} title={t('openShotDetails')} onClick={() => setSelectedId(item.id)}>
+                          <Icon name="info" size={17} />
                         </button>
                       </div>
                     </div>
@@ -758,23 +796,29 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                   <span>{selected.expires_at ? t('expiresOn', { date: formatDate(selected.expires_at, lang) }) : t('noExpiry')}</span>
                   {selected.owner_id !== userId && <span className="tag shared-tag">{t('sharedWithYou')}</span>}
                 </div>
-                <a className="button secondary small" href={selected.url} download={`shasha-${selected.id}.png`}>
-                  <Icon name="download" size={16} />{t('downloadImage')}
-                </a>
+                <div className="screenshot-download-actions">
+                  <button type="button" className="button secondary small" onClick={() => void downloadItem(selected)} disabled={busy !== null}>
+                    <Icon name="download" size={16} />{t(selected.has_layers ? 'downloadAnnotated' : 'downloadImage')}
+                  </button>
+                  {selected.has_layers && <button type="button" className="button quiet small" onClick={() => void downloadItem(selected, 'original')} disabled={busy !== null}>
+                    <Icon name="image" size={16} />{t('downloadOriginal')}
+                  </button>}
+                </div>
+                {selected.has_layers && <p className="field-hint">{t('downloadOriginalHint')}</p>}
               </section>
 
               {selected.owner_id === userId && (
                 <section className="detail-section">
                   <button
                     type="button"
-                    className="button secondary"
+                    className="button secondary small"
                     onClick={() => void openExistingEditor(selected)}
                     disabled={busy !== null}
                    >
                      <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('annotate')}
                    </button>
-                   <button type="button" className="button secondary" onClick={() => void openExistingEditor(selected, 'crop')} disabled={busy !== null}>
-                     {t('cropScreenshot')}
+                    <button type="button" className="button secondary small" onClick={() => void openExistingEditor(selected, 'crop')} disabled={busy !== null}>
+                      <Icon name="crop" size={16} />{t('toolCrop')}
                    </button>
                   <p className="field-hint">{t(saveMode === 'replace' ? 'replaceOriginalHint' : 'saveAsCopyHint')}</p>
                 </section>
@@ -782,8 +826,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
 
               {selected.owner_id !== userId && selected.has_layers && (
                 <section className="detail-section">
-                  <button type="button" className="button secondary" onClick={() => void openExistingEditor(selected)} disabled={busy !== null}>
-                    <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('editSharedLayers')}
+                  <button type="button" className="button secondary small" onClick={() => void openExistingEditor(selected)} disabled={busy !== null}>
+                    <Icon name="edit" size={16} />{busy === 'open' ? '…' : t('annotate')}
                   </button>
                   <p className="field-hint">{t('sharedLayersCopyHint')}</p>
                 </section>
@@ -795,8 +839,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                   {selected.has_layers && <p className="field-hint">{t('layerSharingHint')}</p>}
                   <RetentionControl key={`retention-${selected.id}`} kind="screenshot" itemId={selected.id} expiresAt={selected.expires_at} lang={lang} onChanged={async () => { await loadRef.current(true); }} t={t} />
                   <section className="detail-section danger-zone">
-                    <button type="button" className="button danger" onClick={() => requestDelete(selected)}>
-                      {t('deleteScreenshot')}
+                    <button type="button" className="button danger small" onClick={() => requestDelete(selected)}>
+                      <Icon name="close" size={16} />{t('delete')}
                     </button>
                   </section>
                 </>

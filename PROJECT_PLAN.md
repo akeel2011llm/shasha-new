@@ -52,6 +52,13 @@ exports, independent save/layer permissions, RTL and desktop keyboard access.
 Implement/test web and Windows together; obtain approval before replacing
 the currently published web/Windows release.
 
+29 December 2026 screenshot-library decision: replacing an owned screenshot
+after annotation is the default, keeping one visible library item; explicit
+copy mode remains available and shared-recipient edits always create a private
+copy. Layered items offer authenticated downloads of the annotated render or
+the redacted base without annotation marks. Redactions remain baked into the
+base; never present that base as unredacted original content.
+
 | Feature | Windows desktop | Web/PWA | Chrome extension |
 |---|---|---|---|
 | Screen/window/area | Native capture, hotkeys, crop/overlay | User-selected display/window/tab where supported; crop afterward | Tab capture; optional OS capture where supported |

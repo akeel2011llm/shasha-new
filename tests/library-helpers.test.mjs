@@ -67,19 +67,19 @@ test('share picker offers only approved accounts without existing access and sup
   assert.deepEqual(recipientOptions([], ['a@example.com']), []);
 });
 
-test('annotation save mode defaults to copy and rejects unknown stored values', () => {
+test('annotation save mode defaults to replace and preserves explicit copy preference', () => {
   const data = new Map();
   const storage = {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value)};
-  assert.equal(readAnnotationSaveMode(null), 'copy');
-  assert.equal(readAnnotationSaveMode(storage), 'copy');
+  assert.equal(readAnnotationSaveMode(null), 'replace');
+  assert.equal(readAnnotationSaveMode(storage), 'replace');
   writeAnnotationSaveMode('replace', storage);
   assert.equal(data.get(SAVE_MODE_KEY), 'replace');
   assert.equal(readAnnotationSaveMode(storage), 'replace');
   writeAnnotationSaveMode('copy', storage);
   assert.equal(readAnnotationSaveMode(storage), 'copy');
   data.set(SAVE_MODE_KEY, 'something-else');
-  assert.equal(readAnnotationSaveMode(storage), 'copy');
-  assert.equal(readAnnotationSaveMode({getItem() { throw new Error('blocked'); }}), 'copy');
+  assert.equal(readAnnotationSaveMode(storage), 'replace');
+  assert.equal(readAnnotationSaveMode({getItem() { throw new Error('blocked'); }}), 'replace');
   assert.doesNotThrow(() => writeAnnotationSaveMode('copy', {setItem() { throw new Error('blocked'); }}));
 });
 
