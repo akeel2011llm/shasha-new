@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
 import {planCapture, nextDownscale, MAX_FRAMES, MAX_OUTPUT_DIMENSION} from '../apps/extension/src/plan.js';
 import {ALLOWED_ORIGINS, DEFAULT_APP_URL, normalizeAppUrl} from '../apps/extension/src/config.js';
 
@@ -72,15 +73,15 @@ test('PNG downscale steps are bounded and app URL only accepts known Shasha orig
   assert.equal(nextDownscale(1), 0.85);
   assert.equal(nextDownscale(0.36), 0.35);
   assert.equal(nextDownscale(0.35), null);
-  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha.akeel2011.workers.dev/');
+  assert.equal(normalizeAppUrl(DEFAULT_APP_URL), 'https://shasha1.vercel.app/');
+  assert.equal(normalizeAppUrl('https://shasha.akeel2011.workers.dev/'), null);
+  assert.equal(normalizeAppUrl('https://shasha.akeel2011llm.workers.dev/'), null);
+  assert.equal(normalizeAppUrl('https://shasha.gulfit.uk/'), null);
   assert.equal(normalizeAppUrl('http://127.0.0.1:5173/library?x=1'), 'http://127.0.0.1:5173/');
   assert.equal(normalizeAppUrl('https://evil.example/'), null);
   assert.equal(normalizeAppUrl('javascript:alert(1)'), null);
   assert.equal(normalizeAppUrl(''), null);
-  assert.ok(ALLOWED_ORIGINS.includes('https://shasha.akeel2011.workers.dev'));
-  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
-    assert.equal(normalizeAppUrl(`${origin}/some/path`), `${origin}/`);
-  }
+  assert.equal(normalizeAppUrl('https://shasha1.vercel.app/some/path'), DEFAULT_APP_URL);
 });
 
 test('extension manifest host permissions and content scripts match the allowed origins', async () => {
@@ -88,10 +89,7 @@ test('extension manifest host permissions and content scripts match the allowed 
   const allowed = ALLOWED_ORIGINS.slice().sort();
   assert.deepEqual(manifest.host_permissions.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
   assert.deepEqual(manifest.content_scripts[0].matches.map(pattern => pattern.replace(/\/\*$/, '')).sort(), allowed);
-  for (const origin of ['https://shasha1.vercel.app', 'https://shasha.gulfit.uk']) {
-    assert.ok(manifest.host_permissions.includes(`${origin}/*`));
-    assert.ok(manifest.content_scripts[0].matches.includes(`${origin}/*`));
-  }
+  assert.deepEqual(allowed.filter(origin => origin.startsWith('https:')), ['https://shasha1.vercel.app']);
 });
 
 test('extension registers one command per capture mode and routes it in the worker', async () => {
@@ -111,4 +109,56 @@ test('extension registers one command per capture mode and routes it in the work
   }
   assert.ok(background.includes('chrome.commands.onCommand.addListener'));
   assert.equal(manifest.commands.capture_visible, undefined);
+});
+
+test('extension shows actual browser shortcut assignments and offers the browser shortcut settings', async () => {
+  const popup = await readFile(new URL('../apps/extension/popup.html', import.meta.url), 'utf8');
+  const script = await readFile(new URL('../apps/extension/popup.js', import.meta.url), 'utf8');
+  for (const command of ['capture-visible', 'capture-area', 'capture-portrait', 'capture-landscape']) {
+    assert.ok(popup.includes(`data-command="${command}"`));
+  }
+  assert.ok(script.includes('chrome.commands.getAll()'));
+  assert.ok(script.includes('chrome://extensions/shortcuts'));
+  assert.ok(script.includes("assigned || tr('Not assigned'"));
+});
+
+test('page clipboard opt-in uses optional per-site hosts, never broad default access', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../apps/extension/manifest.json', import.meta.url), 'utf8'));
+  assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
+  assert.ok(!manifest.content_scripts.some(item => item.matches.includes('https://*/*')));
+  const background = await readFile(new URL('../apps/extension/background.js', import.meta.url), 'utf8');
+  assert.ok(background.includes('chrome.permissions.contains'));
+  assert.ok(background.includes('chrome.permissions.remove'));
+  assert.ok(background.includes('chrome.scripting.registerContentScripts'));
+  assert.ok(background.includes('clipboardPaused'));
+});
+
+test('opt-in page listener ignores password inputs, synthetic events, and oversize copies', async () => {
+  const script = await readFile(new URL('../apps/extension/site-copy.js', import.meta.url), 'utf8');
+  const listeners = {}, sent = [];
+  class Input {
+    constructor(type, value, start, end) {
+      Object.assign(this, {type, value, selectionStart:start, selectionEnd:end});
+    }
+    closest(selector) { return selector === 'input[type="password"]' && this.type === 'password' ? this : null; }
+  }
+  const context = {
+    document: { activeElement: null, addEventListener: (event, listener) => { listeners[event] = listener; } },
+    window: { getSelection: () => ({ toString: () => 'selected page text' }) },
+    globalThis: {}, HTMLInputElement: Input, HTMLTextAreaElement: class {},
+    chrome: { runtime: { sendMessage: message => { sent.push(message); return Promise.resolve(); } } },
+    TextEncoder,
+  };
+  vm.runInNewContext(script, context);
+  assert.equal(typeof listeners.copy, 'function');
+  assert.equal(typeof listeners.cut, 'function');
+  context.document.activeElement = new Input('password', 'secret', 0, 6);
+  listeners.copy({isTrusted:true});
+  context.document.activeElement = new Input('text', 'hello world', 0, 5);
+  listeners.copy({isTrusted:false});
+  listeners.copy({isTrusted:true});
+  context.document.activeElement = new Input('text', 'a'.repeat(65_537), 0, 65_537);
+  listeners.cut({isTrusted:true});
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].text, 'hello');
 });

@@ -11,14 +11,13 @@ export type RetentionChoice = 'forever' | '1d' | '7d';
 export type OwnedItem = { id: string; owner_id: string; created_at: string; expires_at: string | null };
 export type TextItem = OwnedItem & { content: string };
 export type TextMeta = Omit<TextItem, 'content'>;
-export type ScreenshotItem = OwnedItem & { object_path: string };
+export type ScreenshotItem = OwnedItem & { object_path: string; has_layers?: boolean };
 export type ScreenshotPreview = ScreenshotItem & { url: string };
 export type ShareRow = {
   item_id: string;
   recipient_email: string;
   recipient_status: AccountStatus;
   shared_at: string;
-  share_layers?: boolean;
 };
 
 export const libraryFilters: LibraryFilter[] = ['all', 'mine', 'incoming', 'outgoing'];
@@ -77,10 +76,12 @@ export function writeAnnotationSaveMode(
 }
 
 export type LayeredPayload = { base: Blob; layers: AnnotationLayerDocument };
+export type ExtensionImport = { blob: Blob; id: string; at: number; autoSaveFor: string | null };
 
-// Build the request for screenshot-upload. Layered saves send multipart data
-// (flattened PNG, private redacted base PNG and layer document JSON) and let the
-// browser set the multipart boundary; flat saves keep the raw PNG body.
+// Build the request for screenshot-upload. Layered saves send only the private
+// redacted base PNG and layer document JSON; the server stores one image copy
+// and clients render the merged PNG on demand. Flat saves keep the raw PNG
+// body. The blob argument is used only for flat saves and local previews.
 export function screenshotUploadRequest(
   itemId: string,
   blob: Blob,
@@ -95,7 +96,6 @@ export function screenshotUploadRequest(
   }
   if (layered) {
     const form = new FormData();
-    form.append('image', blob, 'image.png');
     form.append('base', layered.base, 'base.png');
     form.append('layers', JSON.stringify(layered.layers));
     return { body: form, headers };
@@ -109,13 +109,24 @@ export function screenshotUploadRequest(
 // and a missing layered RPC reports 503 before reserving. Only those statuses
 // may be retried once as a flat PNG so annotation work is never lost while the
 // backend update is pending.
-export function isLayeredUnsupportedError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
+function functionErrorStatus(error: unknown): unknown {
+  if (!error || typeof error !== 'object') return undefined;
   const context = (error as { context?: unknown }).context;
-  let status: unknown;
-  if (context instanceof Response) status = context.status;
-  else if (context && typeof context === 'object') status = (context as { status?: unknown }).status;
+  if (context instanceof Response) return context.status;
+  if (context && typeof context === 'object') return (context as { status?: unknown }).status;
+  return undefined;
+}
+
+export function isLayeredUnsupportedError(error: unknown): boolean {
+  const status = functionErrorStatus(error);
   return status === 400 || status === 404 || status === 415 || status === 503;
+}
+
+// The upload function reports a full screenshot storage quota as HTTP 507.
+// A layered save stores only the redacted base PNG; if even that is rejected
+// a flattened fallback may still fit and is retried once by callers.
+export function isScreenshotQuotaError(error: unknown): boolean {
+  return functionErrorStatus(error) === 507;
 }
 
 // The share picker only offers approved accounts that do not already have

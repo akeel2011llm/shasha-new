@@ -656,6 +656,21 @@ export async function exportAnnotatedPng(source: HTMLCanvasElement, items: Annot
   return exportCanvasPng(source, context => renderAnnotated(context, source, items, source.width, source.height));
 }
 
+// Renders the displayed/downloadable merged PNG from the stored redacted base
+// and editable layer document. The merged image is never persisted.
+export async function renderLayeredPng(base: Blob, layers: AnnotationLayerDocument): Promise<Blob> {
+  const document = normalizeLayerDocument(layers);
+  if (!document) throw new Error('invalid-layers');
+  const image = await blobToCanvas(base);
+  try {
+    if (image.width !== document.width || image.height !== document.height) throw new Error('invalid-layers');
+    return await exportAnnotatedPng(image, document.items);
+  } finally {
+    image.width = 0;
+    image.height = 0;
+  }
+}
+
 export async function exportAnnotatedBasePng(source: HTMLCanvasElement, items: Annotation[]): Promise<Blob> {
   return exportCanvasPng(source, context => renderAnnotatedBase(context, source, items, source.width, source.height));
 }

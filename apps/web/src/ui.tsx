@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { CopyKey, Translator } from './i18n';
 import { libraryFilters, type LibraryFilter } from './library';
+import { BuildIndicator } from './BuildIndicator';
 
 export type IconName =
   | 'text' | 'image' | 'account' | 'shield' | 'close' | 'plus'
@@ -33,8 +34,16 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{iconPaths[name]}</svg>;
 }
 
-export function Brand({ t }: { t: Translator }) {
-  return <div className="brand" dir="ltr"><span className="brand-mark" aria-hidden="true"><i /><i /></span><span className="brand-copy"><strong>shasha<span>.</span></strong><small>{t('brandTag')}</small></span></div>;
+export function Brand({ t, desktopVersion }: { t: Translator; desktopVersion?: string }) {
+  return (
+    <div className="brand">
+      <span className="brand-mark" aria-hidden="true"><i /><i /></span>
+      <div className="brand-copy">
+        <strong dir="ltr">shasha<span>.</span></strong>
+        <BuildIndicator t={t} desktopVersion={desktopVersion} />
+      </div>
+    </div>
+  );
 }
 
 export function Notice({ children, kind = 'info' }: { children: ReactNode; kind?: 'info' | 'success' | 'error' }) {

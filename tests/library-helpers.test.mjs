@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, readAnnotationSaveMode,
-  recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, summarizeDiff,
+  DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, isScreenshotQuotaError,
+  readAnnotationSaveMode, recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, summarizeDiff,
   writeAnnotationSaveMode,
 } from '../apps/web/src/library.ts';
 
@@ -106,15 +106,15 @@ test('screenshot upload requests keep flat PNGs raw and send layered saves as mu
   assert.equal(layered.headers['x-item-id'], itemId);
   assert.equal(layered.headers['x-replace'], 'true');
   assert.equal(layered.headers['x-replace-id'], replacementId);
-  const imagePart = layered.body.get('image');
+  // One-copy layered storage sends only the redacted base and layer JSON; the
+  // merged image is rendered locally on demand and never uploaded.
+  assert.equal(layered.body.get('image'), null);
   const basePart = layered.body.get('base');
-  assert.ok(imagePart instanceof Blob);
   assert.ok(basePart instanceof Blob);
-  assert.equal(imagePart.size, 3);
   assert.equal(basePart.size, 2);
   assert.equal(layered.body.get('layers'), JSON.stringify(layers));
-  const uploaded = await new Response(imagePart).arrayBuffer();
-  assert.deepEqual([...new Uint8Array(uploaded)], [1, 2, 3]);
+  const uploaded = await new Response(basePart).arrayBuffer();
+  assert.deepEqual([...new Uint8Array(uploaded)], [4, 5]);
 });
 
 test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
@@ -122,7 +122,7 @@ test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
     assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), true, `Response ${status}`);
     assert.equal(isLayeredUnsupportedError({context: {status}}), true, `context ${status}`);
   }
-  for (const status of [401, 403, 409, 413, 429, 500]) {
+  for (const status of [401, 403, 409, 413, 429, 500, 507]) {
     assert.equal(isLayeredUnsupportedError({context: new Response(null, {status})}), false, `Response ${status}`);
   }
   assert.equal(isLayeredUnsupportedError(null), false);
@@ -130,4 +130,17 @@ test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {
   assert.equal(isLayeredUnsupportedError(new Error('network')), false);
   assert.equal(isLayeredUnsupportedError({context: {}}), false);
   assert.equal(isLayeredUnsupportedError({context: {status: '415'}}), false);
+});
+
+test('only a quota rejection reports HTTP 507 and allows a flattened quota fallback', () => {
+  assert.equal(isScreenshotQuotaError({context: new Response(null, {status: 507})}), true);
+  assert.equal(isScreenshotQuotaError({context: {status: 507}}), true);
+  for (const status of [400, 401, 403, 404, 413, 415, 500, 503]) {
+    assert.equal(isScreenshotQuotaError({context: new Response(null, {status})}), false, `Response ${status}`);
+  }
+  assert.equal(isScreenshotQuotaError(null), false);
+  assert.equal(isScreenshotQuotaError(undefined), false);
+  assert.equal(isScreenshotQuotaError(new Error('network')), false);
+  assert.equal(isScreenshotQuotaError({context: {}}), false);
+  assert.equal(isScreenshotQuotaError({context: {status: '507'}}), false);
 });

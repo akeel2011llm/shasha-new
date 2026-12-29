@@ -1,8 +1,39 @@
-// Runs only on Shasha app pages. Asks the service worker for a freshly captured
-// image and hands it to the page as a preview (the page never auto-saves it).
+// Runs only on Shasha app pages. No credentials enter the extension; the app
+// performs the approved-session save and acknowledges only after success.
 (function () {
   let acked = false;
   let delivering = false;
+
+  function askApp(type, payload, responseType, sendResponse) {
+    const nonce = crypto.randomUUID();
+    const listener = event => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (data?.source !== 'shasha-app' || data.type !== responseType || data.nonce !== nonce) return;
+      window.clearTimeout(timer);
+      window.removeEventListener('message', listener);
+      sendResponse(data);
+    };
+    const timer = window.setTimeout(() => {
+      window.removeEventListener('message', listener);
+      sendResponse({ ok: false });
+    }, 10000);
+    window.addEventListener('message', listener);
+    window.postMessage({ source: 'shasha-extension', type, nonce, ...payload }, window.location.origin);
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.target !== 'bridge') return;
+    if (message.type === 'shasha-clipboard-account-request') {
+      askApp('shasha-clipboard-account-request', {}, 'shasha-clipboard-account-response', sendResponse);
+      return true;
+    }
+    if (message.type === 'shasha-clipboard-text' && typeof message.text === 'string'
+      && typeof message.ownerId === 'string' && typeof message.itemId === 'string') {
+      askApp('shasha-clipboard-text', { text: message.text, ownerId: message.ownerId, itemId: message.itemId }, 'shasha-clipboard-result', sendResponse);
+      return true;
+    }
+  });
 
   async function publishShortcuts() {
     try {
@@ -22,10 +53,11 @@
     try {
       const response = await chrome.runtime.sendMessage({ target: 'background', type: 'shasha-import-ready' });
       const payload = response && response.import;
-      if (!payload || typeof payload.dataUrl !== 'string' || !payload.dataUrl.startsWith('data:image/png;base64,')) return;
+      if (!payload || typeof payload.id !== 'string' || typeof payload.dataUrl !== 'string' || !payload.dataUrl.startsWith('data:image/png;base64,')) return;
       window.postMessage({
         source: 'shasha-extension',
         type: 'shasha-capture-import',
+        id: payload.id,
         at: Number(payload.at) || 0,
         dataUrl: payload.dataUrl,
         filename: typeof payload.filename === 'string' ? payload.filename : 'shasha-capture.png',
@@ -57,11 +89,13 @@
         }
       } catch { /* ignore */ }
     } else if (data.type === 'shasha-import-ack') {
-      acked = true;
-      chrome.runtime.sendMessage({ target: 'background', type: 'shasha-import-ack' }).catch(() => {});
+      chrome.runtime.sendMessage({ target: 'background', type: 'shasha-import-ack', id: data.id })
+        .then(response => { if (response?.ok) acked = true; }).catch(() => {});
     } else if (data.type === 'shasha-set-scroll-mode') {
       const mode = data.mode === 'manual' ? 'manual' : 'auto';
       chrome.runtime.sendMessage({ target: 'background', type: 'shasha-set-scroll-mode', mode }).catch(() => {});
+    } else if (data.type === 'shasha-open-shortcuts') {
+      chrome.runtime.sendMessage({ target: 'background', type: 'shasha-open-shortcuts' }).catch(() => {});
     }
   });
 
