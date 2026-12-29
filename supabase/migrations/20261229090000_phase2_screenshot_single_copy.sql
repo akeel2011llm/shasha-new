@@ -61,6 +61,46 @@ drop function if exists public.set_screenshot_layer_share(uuid, text, boolean);
 drop function if exists shasha_private.set_screenshot_layer_share(uuid, text, boolean);
 alter table shasha_private.screenshot_shares drop column if exists share_layers;
 
+-- Redefine the endpoint resolver for one-copy storage and unified sharing.
+-- Flat rows keep their single object at object_path and have no private base.
+-- Layered rows serve only object_path || '/base'; asset 'image' also resolves
+-- to that redacted base for older online clients during rollout, never to a
+-- legacy flattened object. Both assets require fresh owner or active-share
+-- access, approval, active status and expiry, and keep the per-user limit.
+create or replace function shasha_private.resolve_screenshot_download(target uuid, asset text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); result text; attempts integer;
+begin
+  if uid is null or not shasha_private.is_approved() then return null; end if;
+  if target is null or asset is null or asset not in ('image', 'base') then return null; end if;
+
+  -- The endpoint resolves once before and once after fetching bytes, so 600
+  -- resolutions/minute permits up to 300 downloads/minute per approved user.
+  insert into shasha_private.screenshot_download_rate_limits(user_id, window_start, attempts)
+    values (uid, now(), 1)
+    on conflict (user_id) do update set
+      attempts = case when screenshot_download_rate_limits.window_start <= now() - interval '1 minute'
+        then 1 else screenshot_download_rate_limits.attempts + 1 end,
+      window_start = case when screenshot_download_rate_limits.window_start <= now() - interval '1 minute'
+        then now() else screenshot_download_rate_limits.window_start end
+    returning screenshot_download_rate_limits.attempts into attempts;
+  if attempts > 600 then raise exception 'Too many downloads' using errcode = '54000'; end if;
+
+  select case
+      when i.has_layers then i.object_path || '/base'
+      when asset = 'base' then null
+      else i.object_path
+    end into result
+    from public.screenshot_items i
+    where i.id = target and i.status = 'active'
+      and (i.expires_at is null or i.expires_at > now())
+      and (i.owner_id = uid or shasha_private.can_read_shared_screenshot(i.id));
+  return result;
+end;
+$$;
+revoke all on function shasha_private.resolve_screenshot_download(uuid,text) from public, anon, authenticated;
+grant execute on function shasha_private.resolve_screenshot_download(uuid,text) to authenticated;
+
 -- Only the owner can enumerate their recipients. Layer sharing is no longer
 -- a separate flag; the returned columns are the same for every row.
 drop function if exists public.list_screenshot_shares();

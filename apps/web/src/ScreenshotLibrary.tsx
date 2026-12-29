@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '@shasha/shared';
 import { supabase } from './auth';
 import { captureStill } from './capture';
+import { desktop } from './desktop';
+import { downloadScreenshot } from './screenshot-download';
 import type { CopyKey, Translator } from './i18n';
 import {
   filterLibraryItems, formatDate, isLayeredUnsupportedError, isScreenshotQuotaError, LIBRARY_POLL_MS, SCREENSHOT_MAX_BYTES, screenshotUploadRequest, sharedByMe,
-  type AnnotationSaveMode, type ExtensionImport, type LayeredPayload, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
+  shouldAutoSaveCapture,
+  type AnnotationSaveMode, type CaptureImport, type LayeredPayload, type LibraryFilter, type ScreenshotItem, type ScreenshotPreview, type ShareRow,
 } from './library';
 import { normalizeLayerDocument, renderLayeredPng, type AnnotationLayerDocument } from './annotate';
 import { formatShortcut, type CaptureShortcuts, type CaptureShortcutRequest } from './shortcuts';
@@ -27,7 +30,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   shortcuts: CaptureShortcuts;
   shortcutRequest: CaptureShortcutRequest | null;
   onShortcutHandled: () => void;
-  incomingImport: ExtensionImport | null;
+  incomingImport: CaptureImport | null;
   onImportHandled: (id: string) => void;
 }) {
   const [items, setItems] = useState<ScreenshotPreview[]>([]);
@@ -46,10 +49,11 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
   const [annotating, setAnnotating] = useState<AnnotatingState | null>(null);
   const [replacePending, setReplacePending] = useState<{ item: ScreenshotPreview; blob: Blob; layered?: LayeredPayload } | null>(null);
   const [assistedOpen, setAssistedOpen] = useState(false);
+  const [captureOptionsOpen, setCaptureOptionsOpen] = useState(false);
 
   const itemsRef = useRef<Map<string, ScreenshotPreview>>(new Map());
   const refreshIds = useRef<Set<string>>(new Set());
-  const handledImport = useRef<ExtensionImport | null>(null);
+  const handledImport = useRef<CaptureImport | null>(null);
   const pendingId = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLElement>(null);
@@ -114,18 +118,16 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         let image: Blob;
         if (row.has_layers) {
           // One-copy layered rows store only the redacted base PNG and JSON;
-          // render the merged display/download PNG locally on demand.
+          // render the merged display/download PNG locally on demand. Every
+          // Storage read goes through the authenticated download endpoint.
           const layersResult = await supabase!.rpc('get_screenshot_layers', { target: row.id });
           if (layersResult.error || layersResult.data == null) throw new Error('Download unavailable');
           const layers = normalizeLayerDocument(layersResult.data);
           if (!layers) throw new Error('Download unavailable');
-          const base = await supabase!.storage.from('shasha-media').download(`${row.object_path}/base`);
-          if (base.error || !base.data) throw new Error('Download unavailable');
-          image = await renderLayeredPng(base.data, layers);
+          const base = await downloadScreenshot(supabase!, row.id, 'base');
+          image = await renderLayeredPng(base, layers);
         } else {
-          const file = await supabase!.storage.from('shasha-media').download(row.object_path);
-          if (file.error || !file.data) throw new Error('Download unavailable');
-          image = file.data;
+          image = await downloadScreenshot(supabase!, row.id);
         }
         const url = URL.createObjectURL(image);
         created.push(url);
@@ -240,30 +242,37 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcutRequest, busy, screenshotsReady, onShortcutHandled]);
 
-  // A capture from the extension is automatically saved only if the same
-  // approved identity was present when it arrived. Otherwise it remains a
-  // visible unsaved preview so sign-in never silently assigns it to someone.
+  // A capture from the extension or Windows app is automatically saved only
+  // if the same approved identity was present when it arrived and this device
+  // is online. Otherwise it stays a visible in-memory preview with explicit
+  // Save/Retry and Discard actions, so sign-in never silently assigns it to
+  // someone else.
   useEffect(() => {
     if (!incomingImport || handledImport.current === incomingImport) return;
     if (screenshotsReady && busy) return;
     handledImport.current = incomingImport;
     if (!screenshotsReady) {
       setError('storageUnavailable');
+      onImportHandled(incomingImport.id);
       return;
     }
     if (incomingImport.blob.size > SCREENSHOT_MAX_BYTES) {
       setError('importTooLarge');
+      onImportHandled(incomingImport.id);
       return;
     }
     showPreview(incomingImport.blob, undefined, incomingImport.id);
     setError(null);
-    if (incomingImport.autoSaveFor === userId && navigator.onLine) {
+    if (shouldAutoSaveCapture(incomingImport, userId, navigator.onLine)) {
+      // saveScreenshot uses the immutable incoming payload, not React preview
+      // state, which has not committed yet.
       void saveScreenshot({ blob: incomingImport.blob, id: incomingImport.id });
-    } else setNotice('importReady');
-    // saveScreenshot uses the incoming immutable payload, not React preview
-    // state (which has not committed yet).
+    } else {
+      setNotice(incomingImport.autoSaveFor ? 'captureOffline' : 'importReady');
+    }
+    // saveScreenshot is recreated per render; handledImport guards each import.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incomingImport, busy, onImportHandled]);
+  }, [incomingImport, busy, onImportHandled, screenshotsReady, userId]);
 
   const outgoing = useMemo(() => sharedByMe(shares), [shares]);
   const counts = useMemo<Record<LibraryFilter, number>>(() => {
@@ -279,7 +288,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
 
   const selected = selectedId ? items.find(item => item.id === selectedId) : undefined;
   const deleteTarget = deleteId ? items.find(item => item.id === deleteId) : undefined;
-  const canCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  const canCapture = !!desktop || typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
   function showPreview(blob: Blob, layered?: LayeredPayload, id?: string) {
     if (incomingImport && pendingId.current === incomingImport.id && id !== incomingImport.id) {
@@ -322,9 +331,8 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
       if (layerResult.data != null) {
         const layers = normalizeLayerDocument(layerResult.data);
         if (!layers) throw new Error('invalid-layers');
-        const baseFile = await supabase.storage.from('shasha-media').download(`${item.object_path}/base`);
-        if (baseFile.error || !baseFile.data) throw new Error('base-download');
-        setAnnotating({ source: baseFile.data, item: item.owner_id === userId ? item : undefined, layers, initialTool });
+        const baseFile = await downloadScreenshot(supabase, item.id, 'base');
+        setAnnotating({ source: baseFile, item: item.owner_id === userId ? item : undefined, layers, initialTool });
       } else {
         const response = await fetch(item.url);
         if (!response.ok) throw new Error('download');
@@ -419,6 +427,10 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     setError(null);
     setNotice(null);
     try {
+      if (desktop) {
+        if (!await desktop.chooseCapture()) setError('desktopActionError');
+        return;
+      }
       const blob = await captureStill();
       if (blob.size > SCREENSHOT_MAX_BYTES) throw new Error('oversize');
       showPreview(blob);
@@ -481,7 +493,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
     if (!screenshotsReady || !supabase || (!incoming && !preview) || !(incoming?.id ?? pendingId.current) || busy) return;
     setBusy('upload');
     setError(null);
-    setNotice(null);
+    setNotice(incoming ? 'captureSaving' : null);
     const itemId = incoming?.id ?? pendingId.current!;
     const client = supabase;
     const layered = incoming ? undefined : preview!.layered;
@@ -505,6 +517,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         noticeKey = 'layeredQuotaFallbackSaved';
       }
       if (result.error || result.data?.id !== itemId) {
+        setNotice(null);
         setError(result.error && isScreenshotQuotaError(result.error) ? 'uploadQuotaError' : 'uploadError');
         return;
       }
@@ -517,6 +530,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         setSelectedId(itemId);
       }
     } catch {
+      setNotice(null);
       setError('uploadError');
     } finally {
       setBusy(null);
@@ -568,22 +582,29 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         {screenshotsReady && (
           <div className="head-actions">
             {canCapture && (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => void capture()}
-                disabled={busy !== null}
-                title={`${t('capture')} (${formatShortcut(shortcuts.capture)})`}
-              >
-                <Icon name="image" size={18} />{busy === 'capture' ? '…' : t('capture')}
-                <kbd className="shortcut-badge" dir="ltr">{formatShortcut(shortcuts.capture)}</kbd>
+              <button type="button" className="button secondary capture-options-toggle"
+                aria-expanded={captureOptionsOpen} onClick={() => setCaptureOptionsOpen(value => !value)}>
+                <Icon name="image" size={18} />{t('captureOptions')}
               </button>
             )}
+            <div className={`capture-action-group${captureOptionsOpen ? ' is-open' : ''}`}>
             {canCapture && (
               <button
                 type="button"
+                className="button primary"
+                onClick={() => { setCaptureOptionsOpen(false); void capture(); }}
+                disabled={busy !== null}
+                title={`${t(desktop ? 'desktopChooseCapture' : 'capture')} (${formatShortcut(shortcuts.capture)})`}
+              >
+                <Icon name="image" size={18} />{busy === 'capture' ? '…' : t(desktop ? 'desktopChooseCapture' : 'capture')}
+                <kbd className="shortcut-badge" dir="ltr">{formatShortcut(shortcuts.capture)}</kbd>
+              </button>
+            )}
+            {canCapture && !desktop && (
+              <button
+                type="button"
                 className="button secondary"
-                onClick={() => setAssistedOpen(true)}
+                onClick={() => { setCaptureOptionsOpen(false); setAssistedOpen(true); }}
                 disabled={busy !== null}
                 title={`${t('assistedCapture')} (${formatShortcut(shortcuts.assisted)})`}
               >
@@ -592,6 +613,7 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                 <kbd className="shortcut-badge" dir="ltr">{formatShortcut(shortcuts.assisted)}</kbd>
               </button>
             )}
+            </div>
             <button
               type="button"
               className={!canCapture ? 'button primary' : 'button secondary'}
@@ -624,13 +646,16 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
         </div>
       ) : (
         <>
-          <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
-          <p className="upload-hint extension-hint">{t('extensionHint')}</p>
+           <details className="library-help">
+             <summary>{t('libraryHelp')}</summary>
+             <p className="upload-hint">{canCapture ? t('uploadHint') : `${t('captureUnavailable')} ${t('uploadHint')}`}</p>
+             <p className="upload-hint extension-hint">{t('extensionHint')}</p>
+           </details>
 
           {preview && (
             <section ref={previewRef} className="preview-panel panel" aria-labelledby="preview-title" tabIndex={-1}>
               <div className="preview-copy">
-                <span className="eyebrow">{t('previewTitle')}</span>
+                <span className="eyebrow">{t(busy === 'upload' ? 'captureSaving' : 'previewTitle')}</span>
                 <h2 id="preview-title">{t('screenshotsTitle')}</h2>
                 <p className="field-hint">{Math.ceil(preview.blob.size / 1024)} KB · PNG · {t('previewSaveModeNote')}</p>
               </div>
@@ -687,9 +712,19 @@ export function ScreenshotLibrary({ lang, userId, t, saveMode, shortcuts, shortc
                           : itemShares > 0 && <span className="tag shared-tag">{t('shared')} · {itemShares}</span>}
                       </div>
                       <div className="item-actions">
-                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`}>
-                          <Icon name="download" size={16} />{t('download')}
+                        <a className="button quiet small" href={item.url} download={`shasha-${item.id}.png`} aria-label={t('download')} title={t('download')}>
+                          <Icon name="download" size={16} /><span className="download-label">{t('download')}</span>
                         </a>
+                        {item.owner_id === userId && (
+                          <>
+                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item)}>
+                              <Icon name="edit" size={16} />{t('annotate')}
+                            </button>
+                            <button type="button" className="button secondary small" disabled={busy !== null} onClick={() => void openExistingEditor(item, 'crop')}>
+                              {t('toolCrop')}
+                            </button>
+                          </>
+                        )}
                         <button type="button" className="button secondary small" aria-label={t('openShotDetails')} onClick={() => setSelectedId(item.id)}>
                           {t('details')}
                         </button>

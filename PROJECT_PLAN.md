@@ -34,7 +34,23 @@ One TypeScript/npm-workspace monorepo: apps/web, apps/desktop, apps/extension, p
 
 All clients use the same authenticated cloud backend: no inbound firewall ports or peer-to-peer setup. Store profiles/roles, devices, items, private image objects, folders/tags, shares, key envelopes, settings, quotas and cleanup jobs. Realtime signals changes; clients fetch authorized records, retry and deduplicate. Use durable expiration cleanup for objects and metadata.
 
+27 December 2026 security correction (owner approved fixing the release blocker):
+private screenshot/base downloads go through an authenticated, non-caching
+backend endpoint, not direct Storage GETs or signed URLs. It checks current
+approval/share/expiry before and after fetching bytes. A restrictive policy
+closes direct client reads in the media bucket; files and existing shares stay
+intact. See `supabase/SCREENSHOT_DOWNLOAD_ROLLOUT.md` for ordered rollout/recovery.
+
 ## 3. Platform limits
+
+27 December 2026 approved usability update: keep the existing paper/navy
+design, but use a full-window fit-to-image annotation/crop workspace; honour
+filled-shape opacity literally; keep Text/Screenshots/Account available in
+the fixed header; provide direct Annotate/Crop actions; and support two-finger
+pan/pinch plus explicit Move/Fit/zoom controls. Preserve full-resolution
+exports, independent save/layer permissions, RTL and desktop keyboard access.
+Implement/test web and Windows together; obtain approval before replacing
+the currently published web/Windows release.
 
 | Feature | Windows desktop | Web/PWA | Chrome extension |
 |---|---|---|---|

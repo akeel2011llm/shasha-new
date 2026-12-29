@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAY_MS, SAVE_MODE_KEY, encodedLength, filterLibraryItems, isLayeredUnsupportedError, isScreenshotQuotaError,
-  readAnnotationSaveMode, recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, summarizeDiff,
+  readAnnotationSaveMode, recipientOptions, retainedUntil, screenshotUploadRequest, sharedByMe, sharesForItem, shouldAutoSaveCapture, summarizeDiff,
   writeAnnotationSaveMode,
 } from '../apps/web/src/library.ts';
 
@@ -115,6 +115,18 @@ test('screenshot upload requests keep flat PNGs raw and send layered saves as mu
   assert.equal(layered.body.get('layers'), JSON.stringify(layers));
   const uploaded = await new Response(basePart).arrayBuffer();
   assert.deepEqual([...new Uint8Array(uploaded)], [4, 5]);
+});
+
+test('captures auto-save only for the approved owner present at capture time while online', () => {
+  const blob = new Blob([new Uint8Array([1])], {type: 'image/png'});
+  const desktop = {blob, id: 'capture-1', at: 1, autoSaveFor: 'approved-owner'};
+  assert.equal(shouldAutoSaveCapture(desktop, 'approved-owner', true), true);
+  // Offline keeps the capture as a manual retry preview.
+  assert.equal(shouldAutoSaveCapture(desktop, 'approved-owner', false), false);
+  // A capture can never auto-save for another signed-in account.
+  assert.equal(shouldAutoSaveCapture(desktop, 'other-user', true), false);
+  // Extension/manual imports carry autoSaveFor null and always need Save.
+  assert.equal(shouldAutoSaveCapture({...desktop, autoSaveFor: null}, 'approved-owner', true), false);
 });
 
 test('only pre-reservation statuses allow a safe layered-to-flat retry', () => {

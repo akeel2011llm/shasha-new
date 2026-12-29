@@ -2,6 +2,8 @@
 node_modules/
 dist/
 build/
+/apps/desktop/assets/web/
+/apps/desktop/assets/foreground.exe
 .next/
 coverage/
 
@@ -14,6 +16,7 @@ coverage/
 
 # Local tooling and logs
 .vercel/
+supabase/.temp/
 *.log
 .DS_Store
 Thumbs.db

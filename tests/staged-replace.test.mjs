@@ -24,6 +24,7 @@ test('upload service stages raw and base-only layered replacements without overw
   // permanent upload at the active item path.
   assert.doesNotMatch(code, /uploadNew\(admin,path,image/);
   assert.match(code, /uploadNew\(admin,`\$\{path\}\/base`,baseBytes/);
+  assert.match(code, /cacheControl:'0'/, 'new private objects must not advertise a positive cache lifetime');
 });
 
 test('staged replacements finalize one-copy layers, switch pointers atomically and clean abandoned jobs', async () => {

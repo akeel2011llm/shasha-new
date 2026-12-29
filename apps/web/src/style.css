@@ -228,6 +228,13 @@ html[dir="rtl"] .eyebrow { letter-spacing: 0; }
 }
 .app-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .app-main:focus { outline: none; }
+.desktop-local-panel {
+  width: min(100% - 32px, 680px);
+  margin: 16px auto 0;
+  padding: 16px;
+}
+.desktop-local-panel h2 { margin-block-start: 0; }
+.desktop-local-preview img { display: block; max-width: 100%; max-height: 42vh; object-fit: contain; }
 
 /* Top bar */
 .topbar {
@@ -751,6 +758,8 @@ textarea { resize: vertical; line-height: 1.65; }
 .layer-save-choice { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .layer-save-choice input { width: 17px; height: 17px; margin: 0; flex-shrink: 0; accent-color: var(--accent); }
 .layer-save-choice input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.desktop-controls { display: grid; gap: 12px; margin-block-start: 14px; }
+.desktop-controls .field-hint { margin: 0; }
 .ocr-result { display: grid; gap: 8px; padding: 10px 12px; border: 1.3px solid var(--line-strong); border-radius: 10px; background: var(--card-2); margin-top: 8px; }
 .ocr-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ocr-result-head strong { font-size: 12px; color: var(--ink); }
@@ -941,3 +950,119 @@ textarea { resize: vertical; line-height: 1.65; }
 .panel-divider { height: 1px; margin: 14px 0; background: var(--line); }
 
 .opacity-range { width: 96px; accent-color: var(--navy, #2f5ea8); }
+
+/* Full-window editor: the bitmap stays at source resolution. Only its view
+   transform changes; export/redaction coordinates are never downscaled. */
+:root .dialog-backdrop.fullscreen {
+  display: block; padding: 0; inset-block-start: var(--editor-top, 0px);
+  inset-block-end: auto; height: var(--editor-height, 100dvh);
+}
+.dialog-backdrop.fullscreen > .dialog-panel.annotator-dialog {
+  width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0;
+  border: 0; border-radius: 0; overflow: hidden; animation: none;
+}
+.annotator-dialog .annotator { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 0; }
+.annotator-dialog .annotator-head { flex: 0 0 auto; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-block-end: 1px solid var(--line); }
+.annotator-dialog .annotator-head .eyebrow { display: none; }
+.annotator-dialog .annotator-head h2 { font-size: 17px; }
+.annotator-head-actions { display: flex; align-items: center; gap: 10px; }
+.annotator-dialog .annotator-head .icon-button { width: 44px; height: 44px; }
+.annotator-help { position: relative; font-size: 12px; }
+.annotator-help summary, .annotator-options > summary, .annotator-save-settings > summary { min-height: 36px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+.annotator-help summary::before, .annotator-options > summary::before, .annotator-save-settings > summary::before { content: "+"; font: 600 16px/1 monospace; }
+.annotator-help[open] summary::before, .annotator-options[open] > summary::before, .annotator-save-settings[open] > summary::before { content: "−"; }
+.annotator-help > div { position: absolute; z-index: 5; inset-block-start: 100%; inset-inline-end: 0; width: min(330px, 80vw); padding: 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.annotator-help p + p { margin-block-start: 10px; }
+.annotator-dialog .annotator-toolbar { flex: 0 0 auto; min-width: 0; padding: 6px 12px 0; border: 0; border-block-end: 1px solid var(--line); border-radius: 0; gap: 0; }
+.annotator-dialog .annotator-toolstrip { flex-wrap: nowrap; overflow-x: auto; padding-block: 2px 6px; scrollbar-width: thin; }
+.annotator-dialog .tool-button { flex: 0 0 auto; min-height: 40px; }
+.annotator-dialog .tool-button > span:last-child { display: inline; }
+.annotator-options { min-width: 0; font-size: 12px; }
+.annotator-options > summary { width: fit-content; color: var(--ink-2); }
+.annotator-options-body { display: grid; gap: 8px; padding-block: 6px 10px; max-height: min(28dvh, calc(var(--editor-height, 100dvh) * .3)); overflow: auto; }
+.annotator-dialog .annotator-row { align-items: center; }
+.annotator-dialog .annotator-zoom { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; padding: 4px 12px; gap: 4px; border-block-end: 1px solid var(--line); scrollbar-width: thin; }
+.annotator-dialog .annotator-zoom .button { flex: 0 0 auto; min-height: 36px; padding-inline: 9px; }
+.annotator-zoom-divider { height: 20px; border-inline-start: 1px solid var(--line); margin-inline: 2px; }
+.annotator-zoom [aria-pressed="true"] { background: var(--accent); border-color: var(--ink); }
+.annotator-dialog .annotator-stage {
+  position: relative; display: block; flex: 1 1 0; min-width: 0; min-height: 0;
+  max-height: none; padding: 0; overflow: hidden; border: 0; border-radius: 0;
+  direction: ltr; touch-action: none; overscroll-behavior: none; isolation: isolate;
+}
+.annotator-dialog .annotator-canvas-wrap { position: absolute; inset: 0; margin: 0; pointer-events: none; }
+.annotator-dialog .annotator-canvas {
+  position: absolute; left: 0; top: 0; pointer-events: auto; border: 0;
+  transform-origin: 0 0; will-change: transform; box-shadow: 0 0 0 1px var(--ink-2);
+}
+.annotator-dialog .annotator-foot { position: relative; flex: 0 0 auto; flex-direction: row; align-items: center; flex-wrap: nowrap; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--line); background: var(--sheet); gap: 8px; }
+.annotator-save-settings { position: relative; min-width: 0; font-size: 12px; }
+.annotator-save-settings > .annotator-save-options { position: absolute; z-index: 5; inset-block-end: calc(100% + 12px); inset-inline-start: 0; width: min(420px, 90vw); max-height: 50dvh; overflow: auto; padding: 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.annotator-dialog .annotator-actions { margin-inline-start: auto; width: auto; flex-wrap: nowrap; }
+.annotator-dialog .annotator-actions .button { min-height: 40px; white-space: nowrap; }
+.annotator-dialog > .notice, .annotator > .notice, .annotator > .field-hint { flex: 0 0 auto; margin: 4px 12px; }
+.annotator .ocr-result { flex: 0 0 auto; max-height: 24dvh; overflow: auto; margin: 4px 12px; }
+:root[data-editor-compact] .annotator-dialog .annotator-head { display: none; }
+
+/* Primary workspace actions stay outside the scrolling library on every host. */
+.workspace-top-nav { display: flex; align-items: center; gap: 6px; margin-inline-start: 12px; }
+.workspace-top-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.workspace-top-nav button:hover { background: var(--field); border-color: var(--line); }
+.workspace-top-nav button[aria-current="page"] { color: var(--ink); background: var(--accent); border-color: var(--line-strong); }
+.header-more { position: relative; }
+.header-more > summary { list-style: none; display: grid; place-items: center; cursor: pointer; }
+.header-more > summary::-webkit-details-marker { display: none; }
+.header-more-panel { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 8px); z-index: 30; display: grid; gap: 6px; min-width: 200px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.header-more-panel button { justify-content: flex-start; min-height: 44px; width: 100%; white-space: nowrap; }
+.topbar .header-more-panel .signout-action { width: 100%; height: auto; min-height: 44px; justify-content: flex-start; padding: 8px 10px; }
+.header-more > summary { font: 800 24px/1 sans-serif; }
+.capture-options-toggle { display: none; }
+.capture-action-group { display: contents; }
+.library-help { color: var(--muted); font-size: 12px; margin-block: 10px 14px; }
+.library-help > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; }
+.library-help[open] > summary { margin-block-end: 6px; }
+.shot-card .item-actions { flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 1180px) {
+  .workspace-top-nav { position: absolute; inset-inline: 12px; inset-block-end: 6px; margin: 0; }
+  .app.has-workspace { --topbar-h: 112px; }
+  .has-workspace .topbar { padding-block-end: 50px; }
+  .workspace-top-nav button { flex: 1; min-height: 44px; }
+  .workspace-top-nav .workspace-account { flex: 0 0 44px; padding: 8px; }
+  .workspace-top-nav .workspace-account span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+}
+@media (max-width: 700px) {
+  .annotator-dialog .annotator-head { padding-inline: 10px; }
+  .annotator-dialog .annotator-head h2 { font-size: 15px; }
+  .annotator-dialog .annotator-toolbar { padding-inline: 6px; }
+  .annotator-dialog .annotator-toolstrip { gap: 4px; }
+  .annotator-dialog .tool-button { flex-direction: column; justify-content: center; gap: 4px; width: 58px; min-height: 48px; padding: 4px 2px; font-size: 9px; }
+  .annotator-dialog .tool-button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .annotator-dialog .annotator-zoom { padding-inline: 6px; }
+  .annotator-dialog .annotator-zoom .button { min-height: 44px; padding-inline: 7px; font-size: 11px; }
+  .annotator-dialog .annotator-foot { padding-inline: 10px; }
+  :root .annotator-dialog .annotator-foot { flex-direction: row; align-items: center; }
+  :root .annotator-dialog .annotator-actions { width: auto; }
+  :root .annotator-dialog .annotator-actions .button { flex: 0 0 auto; }
+  .annotator-dialog .annotator-actions .button { min-height: 44px; padding-inline: 12px; }
+  .annotator-save-settings > summary { min-height: 44px; font-size: 11px; }
+  .annotator-options > summary { min-height: 40px; }
+  .annotator-help summary { min-height: 44px; }
+  .annotator-dialog .swatch-button { width: 44px; height: 44px; }
+  .annotator-dialog .size-step, .annotator-dialog .size-number, .annotator-dialog .size-button, .annotator-field input { min-height: 44px; }
+  .annotator-dialog .crop-field input { min-height: 44px; }
+  .annotator-dialog .opacity-range { height: 40px; width: 120px; }
+  .has-workspace .topbar .icon-btn, .has-workspace .top-actions .btn-sm { min-width: 40px; min-height: 40px; height: 40px; }
+  .has-workspace .top-actions { gap: 5px; }
+  .has-workspace .brand-mark { display: none; }
+  .library-view .shortcut-badge { display: none; }
+  .library-view .head-actions { position: relative; flex-wrap: wrap; gap: 8px; }
+  .library-view .capture-options-toggle { display: inline-flex; order: 2; }
+  .library-view .head-actions > .button:not(.capture-options-toggle) { order: 1; }
+  .library-view .capture-action-group { display: none; }
+  .library-view .capture-action-group.is-open { position: absolute; z-index: 15; inset-inline: 0; inset-block-start: calc(100% + 6px); display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--sheet); box-shadow: var(--pop-shadow); }
+  .shot-card .item-actions > .button { min-height: 44px; flex: 1 1 auto; }
+  .shot-card .download-label { display: none; }
+  :root .filter-chips { flex-wrap: nowrap; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  :root .filter-chip { flex: 0 0 auto; min-height: 44px; }
+}

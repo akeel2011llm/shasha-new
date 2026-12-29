@@ -125,7 +125,7 @@ export const annotationColors = [
   { key: 'white', value: '#ffffff' },
 ] as const;
 
-export const annotateTools: AnnotateTool[] = ['select', 'crop', 'arrow', 'rect', 'ellipse', 'pen', 'highlight', 'text', 'step', 'redact'];
+export const annotateTools: AnnotateTool[] = ['arrow', 'crop', 'rect', 'pen', 'text', 'redact', 'select', 'ellipse', 'highlight', 'step'];
 export const HISTORY_LIMIT = 50;
 
 export function emptyAnnotationState(): AnnotationState {
@@ -356,7 +356,7 @@ export function adjustCrop(crop: Box, handle: CropHandle, dx: number, dy: number
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: number, height: number, handles = false) {
+export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: number, height: number, handles = false, scale = 1) {
   ctx.save();
   ctx.fillStyle = 'rgba(17, 24, 39, .55)';
   ctx.fillRect(0, 0, width, crop.y);
@@ -364,8 +364,8 @@ export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: n
   ctx.fillRect(crop.x + crop.w, crop.y, width - crop.x - crop.w, crop.h);
   ctx.fillRect(0, crop.y + crop.h, width, height - crop.y - crop.h);
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(2, Math.min(width, height) * .003);
-  ctx.setLineDash([10, 5]);
+  ctx.lineWidth = 2 / scale;
+  ctx.setLineDash([10 / scale, 5 / scale]);
   ctx.strokeRect(crop.x + 1, crop.y + 1, crop.w - 2, crop.h - 2);
   if (handles) {
     ctx.setLineDash([]);
@@ -377,8 +377,9 @@ export function drawCropGuide(ctx: CanvasRenderingContext2D, crop: Box, width: n
       [crop.x + crop.w / 2, crop.y], [crop.x + crop.w / 2, y2],
       [crop.x, crop.y + crop.h / 2], [x2, crop.y + crop.h / 2],
     ]) {
-      ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.strokeRect(x - 5, y - 5, 10, 10);
+      const radius = 5 / scale;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      ctx.strokeRect(x - radius, y - radius, radius * 2, radius * 2);
     }
   }
   ctx.restore();
@@ -538,12 +539,7 @@ export function drawAnnotation(
     } else {
       ctx.ellipse(item.x + item.w / 2, item.y + item.h / 2, Math.max(1, item.w / 2 - lineWidth / 2), Math.max(1, item.h / 2 - lineWidth / 2), 0, 0, Math.PI * 2);
     }
-    if (item.fill) {
-      const base = ctx.globalAlpha;
-      ctx.globalAlpha = base * 0.25;
-      ctx.fill();
-      ctx.globalAlpha = base;
-    }
+    if (item.fill) ctx.fill();
     ctx.stroke();
     ctx.restore();
     return;
