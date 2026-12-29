@@ -336,7 +336,7 @@ export function AccountScreen({ profile, t, saveMode, onSaveModeChange, shortcut
           </div>
           {windowsPilotUrl ? (
             <div className="extension-download">
-              <a className="button primary" href={windowsPilotUrl} download="Shasha-Windows-0.1.7-x64.exe">
+              <a className="button primary" href={windowsPilotUrl} download="Shasha-Windows-0.1.8-x64.exe">
                 <Icon name="download" size={16} />
                 <span>{t('windowsDownloadButton')}</span>
               </a>

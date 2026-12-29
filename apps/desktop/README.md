@@ -12,7 +12,7 @@ alongside the cloud-enabled pilot. The build clears the previous archive and
 excludes `assets/web` from `app.asar`, so the cloud-enabled UI and its
 configuration cannot leak into the capture-only package.
 
-## Cloud-enabled pilot 0.1.7 (published)
+## Cloud-enabled pilot 0.1.8 (published)
 
 This is an **unsigned Windows x64 portable pilot**, not a generally available
 installer. It bundles the existing React web UI behind a loopback-only local
@@ -22,8 +22,8 @@ email OTP with Turnstile. Google OAuth is deliberately disabled until an
 external-browser PKCE/state callback is implemented and verified.
 
 The current download is linked from Account at https://shasha1.vercel.app/.
-Artifact: `Shasha-Windows-0.1.7-x64.exe`, 110,887,897 bytes, SHA-256
-`65C92042635241BCE82F66B00B604845F2FB55E775A68AED86EB7456E94E3076`.
+Artifact: `Shasha-Windows-0.1.8-x64.exe`, 110,881,954 bytes, SHA-256
+`658AF1A67D6E4CC93828E932F22DB82FE889567CB2FB534E6B48B3C6255C6EDB`.
 This release merges the one-copy layered screenshot redesign (only the redacted
 base PNG is stored; merged images render on demand), unified sharing with
 recipient copy-on-edit, authenticated downloads through `screenshot-download`,
@@ -34,9 +34,8 @@ known-limit notes below.
 
 ## Build locally
 
-The public download remains the **0.1.7 cloud pilot** until 0.1.8 publication
-is separately approved. The current source builds a local **0.1.8 candidate**
-with single-item annotation replacement by default and annotated/original-base
+The public download is the **0.1.8 cloud pilot**. This release adds
+single-item annotation replacement by default and annotated/original-base
 download choices. Existing installations are not auto-updated: quit the
 previous tray process completely before running a new EXE.
 
@@ -49,8 +48,7 @@ npm run pack:win -w @shasha/desktop
 ```
 
 The output `build/desktop/Shasha-Windows-0.1.8-x64.exe` is intentionally
-ignored by Git. This local candidate is not published. It remains an unsigned
-pilot, not a signed/Store-approved installer or a claim that all release,
+ignored by Git. It remains an unsigned pilot, not a signed/Store-approved installer or a claim that all release,
 security, recovery, OTP-delivery, and device-coverage gates have passed.
 Electron and the build tooling are MIT-licensed; no paid signing service is
 used, and Windows SmartScreen may warn.
